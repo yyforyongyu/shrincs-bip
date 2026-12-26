@@ -43,6 +43,7 @@ SEED2 = bytes.fromhex(
 REFUSED_STRUCTURES = [
   bytes([shape, 3]) for shape in range(2, 256)
 ] + [
+  bytes([FXMSS_SHAPE_UNBALANCED, FXMSS_HEIGHT + 1]),
   bytes([FXMSS_SHAPE_BALANCED, BXMSS_MAX_DEPTH + 1]),
   bytes([FXMSS_SHAPE_UNBALANCED, 0]),
   bytes([FXMSS_SHAPE_BALANCED, 0]),

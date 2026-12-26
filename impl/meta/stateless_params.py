@@ -4,7 +4,14 @@ from functools import lru_cache
 from collections.abc import Hashable
 from dataclasses import dataclass
 
-from ..shrincs import ceildiv, base_2b, SHRINCS_SECURITY_BITS
+from ..shrincs import (
+  ceildiv, base_2b, SHRINCS_SECURITY_BITS,
+  SL_WOTS_C_CHAIN_BITS, SL_WOTS_C_CHAIN_COUNT, SL_WOTS_C_CHAINS_SIZE,
+  SL_WOTS_C_CONSTANT_SUM, SL_WOTS_C_VERIFY_SUM, SL_WOTS_C_ZERO_BITS,
+  SPHX_LAYER_HEIGHTS, WL_FORS_CHAIN_BITS, WL_FORS_CHECKSUM_MAX,
+  WL_FORS_COUNT, WL_FORS_DIGITS, WL_FORS_HEIGHT, WL_FORS_LEAF_CHAINS,
+  WL_FORS_LEAF_CHAINS_SIZE,
+)
 from .common import num_messages_sum, sha256_compressions
 
 
@@ -112,11 +119,11 @@ def compute_sigma(leaves, a, k, sigs, tsec):
 
 @dataclass(frozen=True)
 class StatelessParameterSet:
-  h: int     # SPHX_XMSS_HEIGHT * SPHX_LAYER_COUNT
-  d: int     # SPHX_LAYER_COUNT
-  a: int     # SPHX_FORS_HEIGHT
-  k: int     # SPHX_FORS_COUNT
-  log_w: int # WOTS_TW_CHAIN_BITS
+  h: int     # Total hypertree height
+  d: int     # Hypertree layer count
+  a: int     # FORS tree height
+  k: int     # FORS tree count
+  log_w: int # WOTS-TW chain bits
   qs: int    # Signature budget
   tsec: int  # Security level
 
@@ -258,6 +265,57 @@ class StatelessParameterSet:
     (i.e. max verify compressions / sig size)
     """
     return self._metrics()["verify_per_byte_max"]
+
+
+def wl_fors_stateless_metrics() -> tuple[int, int, int]:
+  """
+  Compute (keygen, sign_avg, verify) SHA-256 compression counts for the SHRINCS
+  stateless WL-FORS + asymmetric WOTS+C hypertree parameter set directly from
+  the implementation constants.
+  """
+  # Stateless WOTS+C leaf keygen, expected signing, and constant verify costs.
+  w_ht = 2**SL_WOTS_C_CHAIN_BITS
+  n_valid = num_messages_sum(w_ht, SL_WOTS_C_CHAIN_COUNT, SL_WOTS_C_CONSTANT_SUM)
+  grind_avg = 2**(SL_WOTS_C_ZERO_BITS + SL_WOTS_C_CHAIN_COUNT * SL_WOTS_C_CHAIN_BITS) / n_valid
+  combine = sha256_compressions(22 + SL_WOTS_C_CHAINS_SIZE)
+  wots_keygen = SL_WOTS_C_CHAIN_COUNT * w_ht + combine
+  wots_sign_avg = grind_avg + SL_WOTS_C_CHAIN_COUNT + SL_WOTS_C_CONSTANT_SUM
+  wots_verify = 1 + SL_WOTS_C_VERIFY_SUM + combine
+
+  # WL-FORS leaf, sibling-subtree signing, and constant verification costs.
+  wl_w = 2**WL_FORS_CHAIN_BITS
+  leaf_combine = sha256_compressions(22 + WL_FORS_LEAF_CHAINS_SIZE)
+  wl_leaf_gen = WL_FORS_DIGITS * wl_w + (1 + WL_FORS_CHECKSUM_MAX) + leaf_combine
+  # Building authentication siblings visits 2**a - 1 sibling leaves and 2**a - 1 - a
+  # internal nodes; the a path merges on the opened leaf are counted in wl_verify.
+  wl_tree_gen = (2**WL_FORS_HEIGHT - 1) * wl_leaf_gen + (2**WL_FORS_HEIGHT - 1 - WL_FORS_HEIGHT)
+  wl_reveal_const = WL_FORS_LEAF_CHAINS + WL_FORS_CHECKSUM_MAX
+  wl_verify = (
+    WL_FORS_COUNT * (WL_FORS_CHECKSUM_MAX + leaf_combine + WL_FORS_HEIGHT)
+    + sha256_compressions(22 + WL_FORS_COUNT * 16)
+  )
+
+  # Hypertree signing omits root reconstruction on the top layer (matching StatelessParameterSet).
+  sign_layers = 0.0
+  for idx, h_layer in enumerate(SPHX_LAYER_HEIGHTS):
+    sign_layers += (2**h_layer - 1) * wots_keygen + wots_sign_avg + (2**h_layer - 1 - h_layer)
+    if idx + 1 < len(SPHX_LAYER_HEIGHTS):
+      sign_layers += wots_verify + h_layer
+
+  ctx_msg_size = 2 + 16 + 32
+  sign_avg = round(
+    sha256_compressions(16 + 16 + 16 + ctx_msg_size)
+    + sha256_compressions(16 + 16 + 32)
+    + sha256_compressions(16 + ctx_msg_size)
+    + sha256_compressions(32)
+    + WL_FORS_COUNT * (wl_tree_gen + wl_reveal_const)
+    + wl_verify
+    + sign_layers
+  )
+  top_h = SPHX_LAYER_HEIGHTS[-1]
+  keygen = 2**top_h * wots_keygen + (2**top_h - 1)
+  verify = 4 + wl_verify + sum(wots_verify + h for h in SPHX_LAYER_HEIGHTS)
+  return keygen, sign_avg, verify
 
 
 

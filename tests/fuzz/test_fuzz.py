@@ -18,7 +18,9 @@ MESSAGE = b"fuzz-me"
 
 ALL_STRUCTURES: list[tuple[int, int]] = [
   (shrincs.FXMSS_SHAPE_UNBALANCED, depth) for depth in [1, 2, 3, 7, 8, 16, 32, 63,
-                                                        64, 65, 127, 128, 254, 255]
+                                                        64, 65, 127, 128,
+                                                        shrincs.FXMSS_HEIGHT - 1,
+                                                        shrincs.FXMSS_HEIGHT]
 ] + [
   (shrincs.FXMSS_SHAPE_BALANCED, depth) for depth in range(1, 8)
 ]
@@ -162,7 +164,7 @@ class FuzzVerifyTest(unittest.TestCase):
 
 
 SIGN_DEPTHS: dict[int, tuple[int, ...]] = {
-  shrincs.FXMSS_SHAPE_UNBALANCED: (1, 2, 3, 8, 17, 64, 128, 255),
+  shrincs.FXMSS_SHAPE_UNBALANCED: (1, 2, 3, 8, 17, 64, 128, shrincs.FXMSS_HEIGHT),
   shrincs.FXMSS_SHAPE_BALANCED: (1, 2, 3, 6, 8),
 }
 
