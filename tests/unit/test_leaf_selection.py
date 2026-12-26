@@ -10,7 +10,7 @@ class UxmssLeafSelectionTest(unittest.TestCase):
   def test_each_usable_counter_selects_a_distinct_leaf(self):
     # For a positive-depth UXMSS tree, counters 0 through depth are usable.
     # The last two leaves have the same height and must have distinct indexes.
-    for depth in range(1, 256):
+    for depth in range(1, FXMSS_HEIGHT + 1):
       with self.subTest(depth=depth):
         structure = bytes([FXMSS_SHAPE_UNBALANCED, depth])
         leaves = [shrincs_sf_leaf_select(structure, counter)
@@ -21,7 +21,7 @@ class UxmssLeafSelectionTest(unittest.TestCase):
 
   # A missing counter selects no stateful leaf.
   def test_missing_counter_selects_no_leaf(self):
-    self.assertIsNone(shrincs_sf_leaf_select(bytes([FXMSS_SHAPE_UNBALANCED, 255]), None))
+    self.assertIsNone(shrincs_sf_leaf_select(bytes([FXMSS_SHAPE_UNBALANCED, FXMSS_HEIGHT]), None))
 
 
 class BxmssLeafSelectionTest(unittest.TestCase):

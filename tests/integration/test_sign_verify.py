@@ -81,7 +81,7 @@ class KeygenTest(unittest.TestCase):
       bytes([FXMSS_SHAPE_UNBALANCED, 2]),
       bytes([FXMSS_SHAPE_UNBALANCED, 3]),
       bytes([FXMSS_SHAPE_UNBALANCED, 16]),
-      bytes([FXMSS_SHAPE_UNBALANCED, 255]),
+      bytes([FXMSS_SHAPE_UNBALANCED, FXMSS_HEIGHT]),
       bytes([FXMSS_SHAPE_BALANCED, 1]),
       bytes([FXMSS_SHAPE_BALANCED, 2]),
       bytes([FXMSS_SHAPE_BALANCED, 3]),
@@ -253,13 +253,13 @@ class StatefulSigningTest(unittest.TestCase):
     self.assertTrue(shrincs_verify(MESSAGE, patched_sig, b"", pk))
     self.assertTrue(shrincs_verify(MESSAGE, regular_sig, b"", pk))
 
-  # Use a UXMSS-255 key to cover signatures at deep authentication paths.
+  # Use a maximum-depth UXMSS key to cover signatures at deep authentication paths.
   def test_uxmss_signing_at_deep_depths(self):
-    sf_structure = bytes([FXMSS_SHAPE_UNBALANCED, 255])
+    sf_structure = bytes([FXMSS_SHAPE_UNBALANCED, FXMSS_HEIGHT])
     keypair = shrincs_keygen(SEED1, sf_structure)
     assert not isinstance(keypair, Err), keypair
     sk, pk = keypair
-    for state_ctr in (31, 32, 63, 64, 127, 128, 144, 255):
+    for state_ctr in (31, 32, 63, 64, 127, 128, 144, FXMSS_HEIGHT):
       with self.subTest(state_ctr=state_ctr):
         sig = shrincs_sign(MESSAGE, b"", sk, state_ctr, None)
         assert not isinstance(sig, Err), sig

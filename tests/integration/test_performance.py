@@ -31,7 +31,7 @@ class PerformanceTest(unittest.TestCase):
     seed = bytes(range(48))
     cases = (
       (shrincs.FXMSS_SHAPE_BALANCED, 5, meta.BXMSS_5_KEYGEN_COMPRESSIONS),
-      (shrincs.FXMSS_SHAPE_UNBALANCED, 255, meta.UXMSS_255_KEYGEN_COMPRESSIONS),
+      (shrincs.FXMSS_SHAPE_UNBALANCED, shrincs.FXMSS_HEIGHT, meta.UXMSS_MAX_KEYGEN_COMPRESSIONS),
     )
     for shape, depth, expected in cases:
       with self.subTest(shape=shape, depth=depth):
@@ -46,8 +46,8 @@ class PerformanceTest(unittest.TestCase):
     cases = (
       # shape, tree depth, state counter, leaf depth
       (shrincs.FXMSS_SHAPE_BALANCED, 5, 0, 5),
-      (shrincs.FXMSS_SHAPE_UNBALANCED, 255, 0, 1),
-      (shrincs.FXMSS_SHAPE_UNBALANCED, 255, 255, 255),
+      (shrincs.FXMSS_SHAPE_UNBALANCED, shrincs.FXMSS_HEIGHT, 0, 1),
+      (shrincs.FXMSS_SHAPE_UNBALANCED, shrincs.FXMSS_HEIGHT, shrincs.FXMSS_HEIGHT, shrincs.FXMSS_HEIGHT),
     )
     for shape, tree_depth, state_ctr, leaf_depth in cases:
       with self.subTest(shape=shape, leaf_depth=leaf_depth):

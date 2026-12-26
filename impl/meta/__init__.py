@@ -91,7 +91,7 @@ WOTS_C_CONST_SUM_MESSAGES_LOG = round(log2(STATEFUL.count_target_sum_messages(WO
 # Average SHA256 compressions to sign with the SHRINCS stateful component, at
 # various UXMSS (unbalanced) / BXMSS (balanced) tree depths.
 UXMSS_31_SIGN_COMPRESSIONS_AVG  = STATEFUL.uxmss_sign_compressions(31)
-UXMSS_255_SIGN_COMPRESSIONS_AVG = STATEFUL.uxmss_sign_compressions(255)
+UXMSS_MAX_SIGN_COMPRESSIONS_AVG = STATEFUL.uxmss_sign_compressions(FXMSS_HEIGHT)
 
 BXMSS_5_SIGN_COMPRESSIONS_AVG  = STATEFUL.bxmss_sign_compressions(5)
 BXMSS_8_SIGN_COMPRESSIONS_AVG  = STATEFUL.bxmss_sign_compressions(8)
@@ -107,9 +107,9 @@ STATELESS_KEYGEN_COMPRESSIONS = STATELESS.keygen_compressions()
 # various depths. The stateless keygen cost is added on top to describe the total
 # SHRINCS keygen cost.
 UXMSS_31_KEYGEN_COMPRESSIONS  = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.uxmss_keygen_compressions(31)
-UXMSS_255_KEYGEN_COMPRESSIONS = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.uxmss_keygen_compressions(255)
+UXMSS_MAX_KEYGEN_COMPRESSIONS = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.uxmss_keygen_compressions(FXMSS_HEIGHT)
 
-UXMSS_255_KEYGEN_COMPRESSIONS_STATEFUL_ONLY = STATEFUL.uxmss_keygen_compressions(255)
+UXMSS_MAX_KEYGEN_COMPRESSIONS_STATEFUL_ONLY = STATEFUL.uxmss_keygen_compressions(FXMSS_HEIGHT)
 
 BXMSS_5_KEYGEN_COMPRESSIONS  = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.bxmss_keygen_compressions(5)
 BXMSS_8_KEYGEN_COMPRESSIONS  = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.bxmss_keygen_compressions(8)
