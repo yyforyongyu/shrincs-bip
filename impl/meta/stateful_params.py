@@ -2,6 +2,7 @@ from math import log2
 
 from ..shrincs import (
   ceildiv, FXMSS_INDEX_BITS, FXMSS_HEIGHT,
+  SFS_AUX_SIZE, SHRINCS_SF_SIGNATURE_SIZE_MIN,
   WOTS_C_BASE, WOTS_C_CHAIN_COUNT, WOTS_C_CHAINS_SIZE, WOTS_C_CONSTANT_SUM,
   WOTS_C_MODULUS, WOTS_C_SIGNATURE_SIZE, WOTS_C_VERIFY_SUM,
 )
@@ -22,9 +23,10 @@ class StatefulParameterSet:
     So the filling shape is the one that walks the leftmost path down to the
     deepest layer, filling every right subtree it passes with as many leaves
     as that subtree's own index window allows. The right subtree at height `u`
-    holds `2**min(u, FXMSS_INDEX_BITS - 1)` leaves.
+    holds `2**min(u, FXMSS_INDEX_BITS - 1)` leaves. Adding the single hot
+    depth-0 leaf `L0` raises the leading constant from 1 to 2.
     """
-    return 1 + sum(2**min(u, FXMSS_INDEX_BITS - 1) for u in range(FXMSS_HEIGHT))
+    return 2 + sum(2**min(u, FXMSS_INDEX_BITS - 1) for u in range(FXMSS_HEIGHT))
 
   def count_target_sum_messages(self, target: int) -> int:
     """
@@ -70,21 +72,32 @@ class StatefulParameterSet:
 
   def signature_size(self, depth: int) -> int:
     """
-    Byte size of a stateful signature over a WOTS+C tree of `depth`.
-    Setting `depth = 1` yields `SHRINCS_SF_SIGNATURE_SIZE_MIN`.
+    Byte size of a stateful signature at `depth`.
+    `depth = 0` is the hot Seed-from-Sibling leaf `L0` (`SHRINCS_SF_SIGNATURE_SIZE_MIN`);
+    `depth >= 1` is a cold FXMSS signature carrying `SFS_AUX_SIZE` opening bytes.
     """
-    return 1 + 16 + ceildiv(min(depth, FXMSS_INDEX_BITS), 8) + (WOTS_C_SIGNATURE_SIZE + 16 * depth)
+    if depth == 0:
+      return SHRINCS_SF_SIGNATURE_SIZE_MIN
+    return (
+      1 + 16 + ceildiv(min(depth, FXMSS_INDEX_BITS), 8)
+      + WOTS_C_SIGNATURE_SIZE + 16 * depth + SFS_AUX_SIZE
+    )
 
   def verify_compressions(self, depth: int) -> int:
     """
-    SHA256 compressions to verify a stateful signature at `depth`:
-    H_msg_sf + H_grind + recomputing WOTS+C chain tips + combining tips + `depth` merkle nodes.
+    SHA256 compressions to verify a stateful signature at `depth`.
+    Hot `L0` (`depth = 0`): H_seed (1) + seed_0 midstate setup (1) + H_msg_sf (4)
+    + H_grind (1) + WOTS_C_VERIFY_SUM + combine_cost + H_pk (1).
+    Cold FXMSS (`depth >= 1`): pk_seed_sl midstate setup (1) + H_msg_sf (4) + H_grind (1)
+    + WOTS_C_VERIFY_SUM + combine_cost + `depth` merkle nodes + H_cold (2) + H_pk (1).
     """
-    return 4 + 1 + WOTS_C_VERIFY_SUM + self.combine_cost() + depth
+    if depth == 0:
+      return 1 + 1 + 4 + 1 + WOTS_C_VERIFY_SUM + self.combine_cost() + 1
+    return 1 + 4 + 1 + WOTS_C_VERIFY_SUM + self.combine_cost() + depth + 2 + 1
 
   def verify_compressions_min(self) -> int:
-    """Minimum SHA256 compressions to verify a stateful signature occurs at the highest leaf."""
-    return self.verify_compressions(1)
+    """Minimum SHA256 compressions to verify a stateful signature occurs at hot leaf L0."""
+    return self.verify_compressions(0)
 
   def verify_compressions_max(self) -> int:
     """Maximum SHA256 compressions to verify a stateful signature occurs at the deepest leaf."""
@@ -99,19 +112,26 @@ class StatefulParameterSet:
     Average SHA256 compressions to sign with UXMSS (unbalanced stateful tree) at `depth`,
     assuming a 32-byte message.
     """
-    # 2 bytes context string, 16 byte complementary root, 32 byte actual message.
-    ctx_msg_size = 2 + 16 + 32
+    # 2 bytes context string, 32 byte actual message (pk_hash is bound directly in H_msg_sf/PRF_msg_sf).
+    ctx_msg_size = 2 + 32
+
+    # Average across hot L0 (1 leaf, H_seed + seed_0 midstate setup) and depth + 1 cold leaves.
+    total_leaves = depth + 2
+    cold_merkle_avg = (depth * (depth - 1) / 2) / total_leaves
+    cold_regen_avg = (depth * (depth + 1) / total_leaves) * self.wots_keygen_cost()
+    hot_setup_avg = 2 / total_leaves
 
     return round(
-      + sha256_compressions(16 + 16 + 16 + 9 + ctx_msg_size)  # H_msg_sf inner
-      + sha256_compressions(16 + 16 + 32 + 9)      # H_msg_sf outer
-      + sha256_compressions(16 + 9 + ctx_msg_size) # PRF_msg_sf HMAC inner
-      + sha256_compressions(32)                    # PRF_msg_sf HMAC outer
-      + self.expected_grinding_attempts()          # grinding
-      + WOTS_C_CONSTANT_SUM                        # WOTS+C chain steps (F calls)
-      + WOTS_C_CHAIN_COUNT                         # one PRF call per WOTS+C chain
-      + depth * self.wots_keygen_cost()            # regenerating other leaves
-      + depth * (depth - 1) / (2 * (depth + 1))    # merkle nodes (averaged over all leaves)
+      + sha256_compressions(16 + 32 + 9 + ctx_msg_size)  # H_msg_sf inner
+      + sha256_compressions(16 + 32 + 32 + 9)            # H_msg_sf outer
+      + sha256_compressions(32 + 9 + ctx_msg_size)       # PRF_msg_sf HMAC inner
+      + sha256_compressions(32)                          # PRF_msg_sf HMAC outer
+      + self.expected_grinding_attempts()                # grinding
+      + WOTS_C_CONSTANT_SUM                              # WOTS+C chain steps (F calls)
+      + WOTS_C_CHAIN_COUNT                               # one PRF call per WOTS+C chain
+      + hot_setup_avg
+      + cold_regen_avg
+      + cold_merkle_avg
     )
 
   def bxmss_sign_compressions(self, depth: int) -> int:
@@ -119,28 +139,38 @@ class StatefulParameterSet:
     Average SHA256 compressions to sign with BXMSS (balanced stateful tree) at `depth`,
     assuming a 32-byte message.
     """
-    # 2 bytes context string, 16 byte complementary root, 32 byte actual message.
-    ctx_msg_size = 2 + 16 + 32
+    # 2 bytes context string, 32 byte actual message (pk_hash is bound directly in H_msg_sf/PRF_msg_sf).
+    ctx_msg_size = 2 + 32
+
+    total_leaves = 1 + 2**depth
+    cold_frac = (2**depth) / total_leaves
+    hot_setup_avg = 2 / total_leaves
 
     return round(
-      + sha256_compressions(16 + 16 + 16 + 9 + ctx_msg_size)  # H_msg_sf inner
-      + sha256_compressions(16 + 16 + 32 + 9)      # H_msg_sf outer
-      + sha256_compressions(16 + 9 + ctx_msg_size) # PRF_msg_sf HMAC inner
-      + sha256_compressions(32)                    # PRF_msg_sf HMAC outer
-      + self.expected_grinding_attempts()          # grinding
-      + WOTS_C_CONSTANT_SUM                        # WOTS+C chain steps (F calls)
-      + WOTS_C_CHAIN_COUNT                         # one PRF call per WOTS+C chain
-      + (2**depth - 1) * self.wots_keygen_cost()   # regenerating other leaves
-      + 2**depth - 1 - depth                       # merkle nodes
+      + sha256_compressions(16 + 32 + 9 + ctx_msg_size)  # H_msg_sf inner
+      + sha256_compressions(16 + 32 + 32 + 9)            # H_msg_sf outer
+      + sha256_compressions(32 + 9 + ctx_msg_size)       # PRF_msg_sf HMAC inner
+      + sha256_compressions(32)                          # PRF_msg_sf HMAC outer
+      + self.expected_grinding_attempts()                # grinding
+      + WOTS_C_CONSTANT_SUM                              # WOTS+C chain steps (F calls)
+      + WOTS_C_CHAIN_COUNT                               # one PRF call per WOTS+C chain
+      + hot_setup_avg
+      + cold_frac * ((2**depth - 1) * self.wots_keygen_cost() + 2**depth - 1 - depth)
     )
 
   def uxmss_keygen_compressions(self, depth: int) -> int:
-    """SHA256 compressions to generate a stateful key with UXMSS at `depth`."""
-    return (depth + 1) * self.wots_keygen_cost() + depth
+    """
+    SHA256 compressions to generate a stateful Seed-from-Sibling key with UXMSS at `depth`:
+    cold FXMSS tree + H_cold (2) + H_seed (1) + seed_0 midstate setup (1) + hot L0 + H_pk (1).
+    """
+    return (depth + 2) * self.wots_keygen_cost() + depth + 5
 
   def bxmss_keygen_compressions(self, depth: int) -> int:
-    """SHA256 compressions to generate a stateful key with BXMSS at `depth`."""
-    return 2**depth * self.wots_keygen_cost() + (2**depth - 1)
+    """
+    SHA256 compressions to generate a stateful Seed-from-Sibling key with BXMSS at `depth`:
+    cold FXMSS tree + H_cold (2) + H_seed (1) + seed_0 midstate setup (1) + hot L0 + H_pk (1).
+    """
+    return (2**depth + 1) * self.wots_keygen_cost() + (2**depth - 1) + 5
 
   def wots_checksum_chains_hypothetical(self) -> int:
     """

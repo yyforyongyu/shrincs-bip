@@ -31,7 +31,7 @@ SLH_DSA_SHA2_128s = StatelessParameterSet(h=63, d=7, a=12, k=14, log_w=4, qs=2**
 SLH_DSA_128S_SIGNATURE_SIZE = SLH_DSA_SHA2_128s.signature_size() - 1
 
 # Signature/key size ratios.
-SHRINCS_MIN_KEY_PLUS_SIG_SIZE = SHRINCS_SF_SIGNATURE_SIZE_MIN + 48
+SHRINCS_MIN_KEY_PLUS_SIG_SIZE = SHRINCS_SF_SIGNATURE_SIZE_MIN + SHRINCS_PUBKEY_SIZE
 SLH_DSA_128S_SIZE_RATIO = round((SLH_DSA_128S_SIGNATURE_SIZE+32) / SHRINCS_MIN_KEY_PLUS_SIG_SIZE, 2)
 ML_DSA_SIZE_RATIO = round((2420+1312) / SHRINCS_MIN_KEY_PLUS_SIG_SIZE, 2)
 
@@ -49,14 +49,20 @@ SHRINCS_SL_SIGNATURE_BUDGET_USED_200_YEARS_PERCENT = round(
   2
 )
 
+# Extra SHA256 compressions on stateless verification under Seed-from-Sibling:
+# pk_seed_sl midstate setup (1) + H_cold (2) + H_pk (1).
+SFS_STATELESS_VERIFY_OVERHEAD = 1 + 2 + 1
+
 # Minimum SHA256 compressions needed to verify a stateless SHRINCS signature.
-STATELESS_VERIFY_COMPRESSIONS_MIN = STATELESS.verify_compressions_min()
+STATELESS_VERIFY_COMPRESSIONS_MIN = STATELESS.verify_compressions_min() + SFS_STATELESS_VERIFY_OVERHEAD
 
 # Maximum SHA256 compressions needed to verify a stateless SHRINCS signature.
-STATELESS_VERIFY_COMPRESSIONS_MAX = STATELESS.verify_compressions_max()
+STATELESS_VERIFY_COMPRESSIONS_MAX = STATELESS.verify_compressions_max() + SFS_STATELESS_VERIFY_OVERHEAD
 
 # SHA256 compressions per byte for the stateless verifier (worst case).
-STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX = STATELESS.verify_compressions_per_byte()
+STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX = round(
+  STATELESS_VERIFY_COMPRESSIONS_MAX / SHRINCS_SL_SIGNATURE_SIZE, 3
+)
 
 # Comparing stateful/stateless signature sizes.
 STATEFUL_SIG_SIZE_RATIO = round(SHRINCS_SL_SIGNATURE_SIZE / SHRINCS_SF_SIGNATURE_SIZE_MIN, 2)
@@ -68,8 +74,8 @@ STATEFUL_VERIFY_COMPRESSIONS_MIN = STATEFUL.verify_compressions_min()
 STATEFUL_VERIFY_COMPRESSIONS_MAX = STATEFUL.verify_compressions_max()
 
 # The worst-case stateful verifier compressions per byte.
-# depth = 1 yields the smallest signature with highest verify cost density.
-STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX = STATEFUL.verify_compressions_per_byte(1)
+# depth = 0 (hot leaf L0) yields the smallest signature with highest verify cost density.
+STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX = STATEFUL.verify_compressions_per_byte(0)
 
 # Comparison of worst-case stateful vs stateless signing performance.
 STATEFUL_VERIFY_SPEED_RATIO = round(STATELESS_VERIFY_COMPRESSIONS_MAX / STATEFUL_VERIFY_COMPRESSIONS_MAX, 2)

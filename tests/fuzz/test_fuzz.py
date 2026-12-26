@@ -18,14 +18,16 @@ MESSAGE = b"fuzz-me"
 
 ALL_STRUCTURES: list[tuple[int, int]] = [
   (shrincs.FXMSS_SHAPE_UNBALANCED, depth) for depth in [1, 2, 3, 7, 8, 16, 32, 63,
-                                                        64, 65, 127, 128, 254, 255]
+                                                        64, 65, 127, 128,
+                                                        shrincs.FXMSS_HEIGHT - 1,
+                                                        shrincs.FXMSS_HEIGHT]
 ] + [
   (shrincs.FXMSS_SHAPE_BALANCED, depth) for depth in range(1, 8)
 ]
 
 # sweep bounds, shared between the exhaustive tests and the oversized ones
 SIGNATURE_LENGTH_LIMIT = shrincs.SHRINCS_SL_SIGNATURE_SIZE + 32
-PUBKEY_LENGTH_LIMIT = 48 + 16
+PUBKEY_LENGTH_LIMIT = shrincs.SHRINCS_PUBKEY_SIZE + 16
 
 class FuzzKeygenTest(unittest.TestCase):
   # Key generation must succeed and yield well-formed keys, for each shape
@@ -38,8 +40,8 @@ class FuzzKeygenTest(unittest.TestCase):
     keypair = shrincs.shrincs_keygen(seed, sf_structure)
     assert not isinstance(keypair, shrincs.Err), keypair
     sk, pk = keypair
-    self.assertEqual(len(sk), 82)
-    self.assertEqual(len(pk), 48)
+    self.assertEqual(len(sk), shrincs.SHRINCS_SECKEY_SIZE)
+    self.assertEqual(len(pk), shrincs.SHRINCS_PUBKEY_SIZE)
     self.assertEqual(shrincs.shrincs_pubkey_from_seckey(sk), pk)
 
   # The spec requires the shape byte to be one of the FXMSS_SHAPE_* values;
@@ -57,6 +59,7 @@ class FuzzKeygenTest(unittest.TestCase):
 class FuzzVerifyTest(unittest.TestCase):
   pk: bytes
   sf_sig: bytes
+  cold_sig: bytes
   sl_sig: bytes
 
   @classmethod
@@ -65,11 +68,14 @@ class FuzzVerifyTest(unittest.TestCase):
     assert not isinstance(keypair, shrincs.Err), keypair
     sk, pk = keypair
     stateful_signature = shrincs.shrincs_sign(MESSAGE, b"", sk, 0, None)
+    cold_signature = shrincs.shrincs_sign(MESSAGE, b"", sk, 1, None)
     stateless_signature = shrincs.shrincs_sign(MESSAGE, b"", sk, None, None)
     assert not isinstance(stateful_signature, shrincs.Err), stateful_signature
+    assert not isinstance(cold_signature, shrincs.Err), cold_signature
     assert not isinstance(stateless_signature, shrincs.Err), stateless_signature
     cls.pk = pk
     cls.sf_sig = stateful_signature
+    cls.cold_sig = cold_signature
     cls.sl_sig = stateless_signature
 
   # A random blob is essentially never a valid signature.
@@ -123,11 +129,12 @@ class FuzzVerifyTest(unittest.TestCase):
     candidate = flip_bit(sig, rng.randrange(8 * len(sig)))
     self.assertFalse(shrincs.shrincs_verify(MESSAGE, candidate, b"", self.pk))
 
-  # Mutations on the indicator byte and the 16-byte randomizer value should be rejected.
+  # Mutations on the indicator byte, opening header, and 16-byte randomizer value should be rejected.
   @fuzz(cases=30)
   def test_flipped_bit_in_indicator_and_r_never_verifies(self, rng, _):
-    sig = rng.choice([self.sf_sig, self.sl_sig])
-    candidate = flip_bit(sig, rng.randrange(8 * 17))
+    sig = rng.choice([self.sf_sig, self.cold_sig, self.sl_sig])
+    header_bytes = 1 + shrincs.SFS_AUX_SIZE + 16 if sig is self.sl_sig else 17
+    candidate = flip_bit(sig, rng.randrange(8 * header_bytes))
     self.assertFalse(shrincs.shrincs_verify(MESSAGE, candidate, b"", self.pk))
 
   # Truncating a genuine signature at any point must be rejected.
@@ -162,14 +169,14 @@ class FuzzVerifyTest(unittest.TestCase):
 
 
 SIGN_DEPTHS: dict[int, tuple[int, ...]] = {
-  shrincs.FXMSS_SHAPE_UNBALANCED: (1, 2, 3, 8, 17, 64, 128, 255),
+  shrincs.FXMSS_SHAPE_UNBALANCED: (1, 2, 3, 8, 17, 64, 128, shrincs.FXMSS_HEIGHT),
   shrincs.FXMSS_SHAPE_BALANCED: (1, 2, 3, 6, 8),
 }
 
 def stateful_capacity(shape: int, depth: int) -> int:
   if depth == 0:
     return 0
-  return depth + 1 if shape == shrincs.FXMSS_SHAPE_UNBALANCED else 2**depth
+  return depth + 2 if shape == shrincs.FXMSS_SHAPE_UNBALANCED else 1 + 2**depth
 
 class FuzzSignTest(unittest.TestCase):
   keys: list[tuple[bytes, bytes, int]]
@@ -196,7 +203,7 @@ class FuzzSignTest(unittest.TestCase):
     opt_rand = rng.choice([None, rand_bytes(rng, 16)])
     sig = shrincs.shrincs_sign(MESSAGE, b"", sk, state_ctr, opt_rand)
     assert not isinstance(sig, shrincs.Err), sig
-    self.assertNotEqual(sig[0], shrincs.FXMSS_HEIGHT) # must be stateful sig
+    self.assertNotEqual(sig[0], shrincs.SHRINCS_SL_INDICATOR) # must be stateful sig
     self.assertTrue(shrincs.shrincs_verify(MESSAGE, sig, b"", pk))
 
   # Counters beyond the tree's capacity, on either tree shape, must fall back
@@ -207,7 +214,7 @@ class FuzzSignTest(unittest.TestCase):
     state_ctr = rng.choice([None, rng.randrange(capacity, 2**64)])
     sig = shrincs.shrincs_sign(MESSAGE, b"", sk, state_ctr, None)
     assert not isinstance(sig, shrincs.Err), sig
-    self.assertEqual(sig[0], shrincs.FXMSS_HEIGHT) # must be stateless sig
+    self.assertEqual(sig[0], shrincs.SHRINCS_SL_INDICATOR) # must be stateless sig
     self.assertTrue(shrincs.shrincs_verify(MESSAGE, sig, b"", pk))
 
   # A context over 255 bytes must fail on both signing paths, not raise.
