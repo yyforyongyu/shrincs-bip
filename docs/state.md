@@ -16,7 +16,7 @@ This complexity is instead offloaded to the caller, which in the case of Bitcoin
 The consequences of state misuse are severe: Sign two different messages with the same key and state counter, and an adversary who observed both signatures gains the ability to forge.
 
 State management also creates engineering challenges for low-memory or high-volume signers: If we have a signer who generates `n` SHRINCS keys, it seems like at bare minimum a naive signer must store `n` bits of state - one bit per key to indicate whether the key has been used.
-For full utility with UXMSS-254[^why_254] the signer would more likely want to store at least `n` *bytes* of state, with a 1-byte counter per keypair.
+For full utility with UXMSS-232[^why_232] the signer would more likely want to store at least `n` *bytes* of state, with a 1-byte counter per keypair.
 
 Thankfully there are many defensive engineering measures stateful signers can take to reduce the risks and complexities of managing state.
 
@@ -205,4 +205,4 @@ More elegant compression algorithms can be optimized specifically to compress UX
 ## Footnotes
 
 [^authenc]: If hiding is not a required property, a symmetric signature (e.g. HMAC) suffices to authenticate the state.
-[^why_254]: A UXMSS-254 key has a signature budget of 255. A 1-byte state counter can hold 256 possible values, with one state per signature, and a final state to record exhaustion. A UXMSS-255 tree would offer a 256th signature, but its exhausted state could no longer be represented in 8 bits.
+[^why_232]: `FXMSS_HEIGHT` is capped at 232 (see the SHRINCS specification for the signature-size bound); depths above 232 are refused. A maximum-depth UXMSS-232 key has a stateful signature budget of 233 (`0..232`), so a 1-byte state counter holds every signing state plus an exhausted state (`233`).
