@@ -39,7 +39,7 @@ Signature size is particularly important in Bitcoin because signatures consume s
 SHRINCS therefore offers signers a compact stateful signing path at the cost of additional implementation complexity.
 This path allows SHRINCS to leverage the fact that a key pair in Bitcoin is typically used only a few times.
 As a result, stateful SHRINCS signatures can be many times smaller than those of standardized hash-based signature schemes.
-The minimum combined size of a SHRINCS public key and stateful signature is roughly <!-- CONST START SLH_DSA_128S_SIZE_RATIO -->13.23<!-- CONST END SLH_DSA_128S_SIZE_RATIO -->x smaller than that of SLH-DSA-SHA2-128s[^slhdsa] and <!-- CONST START ML_DSA_SIZE_RATIO -->6.26<!-- CONST END ML_DSA_SIZE_RATIO -->x smaller than that of the lattice-based ML-DSA-44 scheme (which targets NIST security category 2, whereas SHRINCS targets category 1).
+The minimum combined size of a SHRINCS public key and stateful signature is roughly <!-- CONST START SLH_DSA_128S_SIZE_RATIO -->14.8<!-- CONST END SLH_DSA_128S_SIZE_RATIO -->x smaller than that of SLH-DSA-SHA2-128s[^slhdsa] and <!-- CONST START ML_DSA_SIZE_RATIO -->7.0<!-- CONST END ML_DSA_SIZE_RATIO -->x smaller than that of the lattice-based ML-DSA-44 scheme (which targets NIST security category 2, whereas SHRINCS targets category 1).
 
 
 ## Overview
@@ -85,7 +85,7 @@ Public key and signature sizes are summarized below:
 | Item | Size (min - max) |
 |:--|:--|
 | Public key | 48 bytes |
-| Stateful signature | <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MIN -->548<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MIN --> - <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MAX -->4615<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MAX --> bytes |
+| Stateful signature | <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MIN -->485<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MIN --> - <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MAX -->4552<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MAX --> bytes |
 | Stateless signature | <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE -->5777<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE --> bytes |
 
 ### Relation to SLH-DSA
@@ -112,7 +112,7 @@ In this table we show exact compression counts, and show the maximum _compressio
 
 | Signing Component | Verify Cost in SHA-256 Compressions (min - max) | C/B (max) |
 |-|-|-|
-| Stateful SHRINCS | <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MIN -->255<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MIN --> - <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MAX -->509<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MAX --> | <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX -->0.465<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX --> |
+| Stateful SHRINCS | <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MIN -->224<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MIN --> - <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MAX -->478<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MAX --> | <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX -->0.462<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX --> |
 | Stateless SHRINCS | <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MIN -->467<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MIN --> - <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2792<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> | <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX -->0.483<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX --> |
 
 The variance in stateful verify compression count can be caused by signers supplying larger stateful signatures, which require additional hash invocations to verify.
@@ -136,14 +136,14 @@ Note this cost includes both stateful and stateless components.
 
 | Stateful Structure | Total Key Generation Cost in SHA-256 Compressions | Stateful Signature Budget |
 |-|-|-|
-| UXMSS; depth 31 | <!-- CONST START UXMSS_31_KEYGEN_COMPRESSIONS -->309054<!-- CONST END UXMSS_31_KEYGEN_COMPRESSIONS --> | 32 |
-| UXMSS; depth <!-- CONST START FXMSS_HEIGHT -->255<!-- CONST END FXMSS_HEIGHT --> | <!-- CONST START UXMSS_MAX_KEYGEN_COMPRESSIONS -->425982<!-- CONST END UXMSS_MAX_KEYGEN_COMPRESSIONS --> | 256 |
-| BXMSS; depth 5 | <!-- CONST START BXMSS_5_KEYGEN_COMPRESSIONS -->309054<!-- CONST END BXMSS_5_KEYGEN_COMPRESSIONS --> | 2<sup>5</sup> |
-| BXMSS; depth 8 | <!-- CONST START BXMSS_8_KEYGEN_COMPRESSIONS -->425982<!-- CONST END BXMSS_8_KEYGEN_COMPRESSIONS --> | 2<sup>8</sup> |
-| BXMSS; depth 10 | <!-- CONST START BXMSS_10_KEYGEN_COMPRESSIONS -->826878<!-- CONST END BXMSS_10_KEYGEN_COMPRESSIONS --> | 2<sup>10</sup> |
-| BXMSS; depth 12 | <!-- CONST START BXMSS_12_KEYGEN_COMPRESSIONS -->2430462<!-- CONST END BXMSS_12_KEYGEN_COMPRESSIONS --> | 2<sup>12</sup> |
-| BXMSS; depth 16 | <!-- CONST START BXMSS_16_KEYGEN_COMPRESSIONS -->34502142<!-- CONST END BXMSS_16_KEYGEN_COMPRESSIONS --> | 2<sup>16</sup> |
-| BXMSS; depth 20 | <!-- CONST START BXMSS_20_KEYGEN_COMPRESSIONS -->547649022<!-- CONST END BXMSS_20_KEYGEN_COMPRESSIONS --> | 2<sup>20</sup> |
+| UXMSS; depth 31 | <!-- CONST START UXMSS_31_KEYGEN_COMPRESSIONS -->314142<!-- CONST END UXMSS_31_KEYGEN_COMPRESSIONS --> | 32 |
+| UXMSS; depth <!-- CONST START FXMSS_HEIGHT -->255<!-- CONST END FXMSS_HEIGHT --> | <!-- CONST START UXMSS_MAX_KEYGEN_COMPRESSIONS -->466686<!-- CONST END UXMSS_MAX_KEYGEN_COMPRESSIONS --> | 256 |
+| BXMSS; depth 5 | <!-- CONST START BXMSS_5_KEYGEN_COMPRESSIONS -->314142<!-- CONST END BXMSS_5_KEYGEN_COMPRESSIONS --> | 2<sup>5</sup> |
+| BXMSS; depth 8 | <!-- CONST START BXMSS_8_KEYGEN_COMPRESSIONS -->466686<!-- CONST END BXMSS_8_KEYGEN_COMPRESSIONS --> | 2<sup>8</sup> |
+| BXMSS; depth 10 | <!-- CONST START BXMSS_10_KEYGEN_COMPRESSIONS -->989694<!-- CONST END BXMSS_10_KEYGEN_COMPRESSIONS --> | 2<sup>10</sup> |
+| BXMSS; depth 12 | <!-- CONST START BXMSS_12_KEYGEN_COMPRESSIONS -->3081726<!-- CONST END BXMSS_12_KEYGEN_COMPRESSIONS --> | 2<sup>12</sup> |
+| BXMSS; depth 16 | <!-- CONST START BXMSS_16_KEYGEN_COMPRESSIONS -->44922366<!-- CONST END BXMSS_16_KEYGEN_COMPRESSIONS --> | 2<sup>16</sup> |
+| BXMSS; depth 20 | <!-- CONST START BXMSS_20_KEYGEN_COMPRESSIONS -->714372606<!-- CONST END BXMSS_20_KEYGEN_COMPRESSIONS --> | 2<sup>20</sup> |
 
 SHRINCS key-generation performance can be improved by evaluating independent SHA-256 hashes in parallel using vectorized CPU instructions[^simd_bench][^sha256x8], or using CUDA or Vulkan[^vulkan].
 
@@ -159,14 +159,14 @@ SHRINCS signing performance depends on whether the signer uses the stateful or s
 | Signature Type | Average Signing Cost in SHA-256 Compressions | Stateful Signature Budget |
 |-|-|-|
 | Stateless[^stateless_sign_cost] | <!-- CONST START STATELESS_SIGN_COMPRESSIONS_AVG -->1707229<!-- CONST END STATELESS_SIGN_COMPRESSIONS_AVG --> | |
-| Stateful (UXMSS; depth 31) | <!-- CONST START UXMSS_31_SIGN_COMPRESSIONS_AVG -->16510<!-- CONST END UXMSS_31_SIGN_COMPRESSIONS_AVG --> | 32 |
-| Stateful (UXMSS; depth <!-- CONST START FXMSS_HEIGHT -->255<!-- CONST END FXMSS_HEIGHT -->) | <!-- CONST START UXMSS_MAX_SIGN_COMPRESSIONS_AVG -->133326<!-- CONST END UXMSS_MAX_SIGN_COMPRESSIONS_AVG --> | 256 |
-| Stateful (BXMSS; depth 5) | <!-- CONST START BXMSS_5_SIGN_COMPRESSIONS_AVG -->16522<!-- CONST END BXMSS_5_SIGN_COMPRESSIONS_AVG --> | 2<sup>5</sup> |
-| Stateful (BXMSS; depth 8) | <!-- CONST START BXMSS_8_SIGN_COMPRESSIONS_AVG -->133447<!-- CONST END BXMSS_8_SIGN_COMPRESSIONS_AVG --> | 2<sup>8</sup> |
-| Stateful (BXMSS; depth 10) | <!-- CONST START BXMSS_10_SIGN_COMPRESSIONS_AVG -->534341<!-- CONST END BXMSS_10_SIGN_COMPRESSIONS_AVG --> | 2<sup>10</sup> |
-| Stateful (BXMSS; depth 12) | <!-- CONST START BXMSS_12_SIGN_COMPRESSIONS_AVG -->2137923<!-- CONST END BXMSS_12_SIGN_COMPRESSIONS_AVG --> | 2<sup>12</sup> |
-| Stateful (BXMSS; depth 16) | <!-- CONST START BXMSS_16_SIGN_COMPRESSIONS_AVG -->34209599<!-- CONST END BXMSS_16_SIGN_COMPRESSIONS_AVG --> | 2<sup>16</sup> |
-| Stateful (BXMSS; depth 20) | <!-- CONST START BXMSS_20_SIGN_COMPRESSIONS_AVG -->547356475<!-- CONST END BXMSS_20_SIGN_COMPRESSIONS_AVG --> | 2<sup>20</sup> |
+| Stateful (UXMSS; depth 31) | <!-- CONST START UXMSS_31_SIGN_COMPRESSIONS_AVG -->32078<!-- CONST END UXMSS_31_SIGN_COMPRESSIONS_AVG --> | 32 |
+| Stateful (UXMSS; depth <!-- CONST START FXMSS_HEIGHT -->255<!-- CONST END FXMSS_HEIGHT -->) | <!-- CONST START UXMSS_MAX_SIGN_COMPRESSIONS_AVG -->184510<!-- CONST END UXMSS_MAX_SIGN_COMPRESSIONS_AVG --> | 256 |
+| Stateful (BXMSS; depth 5) | <!-- CONST START BXMSS_5_SIGN_COMPRESSIONS_AVG -->32089<!-- CONST END BXMSS_5_SIGN_COMPRESSIONS_AVG --> | 2<sup>5</sup> |
+| Stateful (BXMSS; depth 8) | <!-- CONST START BXMSS_8_SIGN_COMPRESSIONS_AVG -->184630<!-- CONST END BXMSS_8_SIGN_COMPRESSIONS_AVG --> | 2<sup>8</sup> |
+| Stateful (BXMSS; depth 10) | <!-- CONST START BXMSS_10_SIGN_COMPRESSIONS_AVG -->707636<!-- CONST END BXMSS_10_SIGN_COMPRESSIONS_AVG --> | 2<sup>10</sup> |
+| Stateful (BXMSS; depth 12) | <!-- CONST START BXMSS_12_SIGN_COMPRESSIONS_AVG -->2799666<!-- CONST END BXMSS_12_SIGN_COMPRESSIONS_AVG --> | 2<sup>12</sup> |
+| Stateful (BXMSS; depth 16) | <!-- CONST START BXMSS_16_SIGN_COMPRESSIONS_AVG -->44640302<!-- CONST END BXMSS_16_SIGN_COMPRESSIONS_AVG --> | 2<sup>16</sup> |
+| Stateful (BXMSS; depth 20) | <!-- CONST START BXMSS_20_SIGN_COMPRESSIONS_AVG -->714090538<!-- CONST END BXMSS_20_SIGN_COMPRESSIONS_AVG --> | 2<sup>20</sup> |
 
 SHRINCS signing performance can be improved by evaluating independent SHA-256 hashes in parallel using vectorized CPU instructions[^simd_bench][^sha256x8], or using CUDA or Vulkan[^vulkan].
 
@@ -231,7 +231,7 @@ The stateless parameter set specified here was selected using automated paramete
 Among the candidate parameter sets meeting the targeted security level and 2<sup>40</sup> signature budget, the stateless parameter set specified here minimizes signature size subject to keeping its key-generation cost, average signing cost, and worst-case verification cost at or below those of SLH-DSA-SHA2-128s.
 
 The stateful parameter set specified here keeps its worst-case verification cost per signature byte close to that of the stateless component.
-One way the stateful signature size could be reduced further is to increase `WOTS_C_CHAIN_BITS`, which decreases `WOTS_C_CHAIN_COUNT`.
+One way the stateful signature size could be reduced further is to increase `WOTS_C_BASE`, which decreases `WOTS_C_CHAIN_COUNT`.
 However, this would increase key-generation and signing costs and raise the worst-case verification cost per signature byte above that of the stateless component.
 
 Signatures from both components have a lower worst-case verification cost per byte than BIP340 signatures.
@@ -290,7 +290,7 @@ The stateful path instead uses WOTS+C,[^sphincs+c] a variant that produces small
 WOTS+C is not compatible with SLH-DSA, so it is used only on the stateful path, where compatibility is not required.
 
 An alternative choice would be to use WOTS-TW in the stateful path too, which would reduce code surface at the cost of signature size and verification time.
-With the parameter set specified here, this would result in stateful signatures up to approximately <!-- CONST START STATEFUL_WOTS_TW_SIZE_INCREASE_PERCENT -->8<!-- CONST END STATEFUL_WOTS_TW_SIZE_INCREASE_PERCENT -->% larger and require more hash computations for verification on average, although the exact number would depend on the signed message (which could be controlled by a malicious signer).
+With the parameter set specified here, this would result in stateful signatures up to approximately <!-- CONST START STATEFUL_WOTS_TW_SIZE_INCREASE_PERCENT -->9<!-- CONST END STATEFUL_WOTS_TW_SIZE_INCREASE_PERCENT -->% larger and require more hash computations for verification on average, although the exact number would depend on the signed message (which could be controlled by a malicious signer).
 The additional code complexity appears to be worth the efficiency gains in this case:
 The stateful component exists to reduce signature size and verification cost, and thus the WOTS+C optimization is warranted.
 
@@ -301,9 +301,9 @@ Although SHRINCS also supports a stateless path, its stateful path requires sign
 This state-management burden introduces implementation complexity, and incorrect state management can compromise security.
 
 Signers using the stateful component accept this implementation complexity and its associated risks in exchange for smaller signatures and a lower maximum verification cost.
-The smallest stateful signature is approximately <!-- CONST START STATEFUL_SIG_SIZE_RATIO -->10.54<!-- CONST END STATEFUL_SIG_SIZE_RATIO --> times smaller than a stateless signature.
-Verification of a maximum-depth stateful signature requires <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MAX -->509<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MAX --> SHA-256 compressions.
-A stateless signature requires at most <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2792<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> SHA-256 compressions, approximately <!-- CONST START STATEFUL_VERIFY_SPEED_RATIO -->5.49<!-- CONST END STATEFUL_VERIFY_SPEED_RATIO --> times as many.
+The smallest stateful signature is approximately <!-- CONST START STATEFUL_SIG_SIZE_RATIO -->11.91<!-- CONST END STATEFUL_SIG_SIZE_RATIO --> times smaller than a stateless signature.
+Verification of a maximum-depth stateful signature requires <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MAX -->478<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MAX --> SHA-256 compressions.
+A stateless signature requires at most <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2792<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> SHA-256 compressions, approximately <!-- CONST START STATEFUL_VERIFY_SPEED_RATIO -->5.84<!-- CONST END STATEFUL_VERIFY_SPEED_RATIO --> times as many.
 
 The stateless component provides a recovery path for every keypair.
 A keypair that supports only stateful signing cannot sign once its state is lost.
@@ -406,8 +406,8 @@ With a maximum leaf index size of <!-- CONST START FXMSS_INDEX_BITS -->32<!-- CO
 
 Low-power signers, especially early-generation hardware wallets, typically lack the fast and highly-parallel computing hardware needed for efficient key-generation and signing in a hash-based signature scheme.[^ledger-bench][^trezor-bench]
 
-Thankfully, signing with the stateful component of SHRINCS is very efficient and requires about <!-- CONST START UXMSS_MAX_SIGN_COMPRESSIONS_AVG -->133326<!-- CONST END UXMSS_MAX_SIGN_COMPRESSIONS_AVG --> SHA-256 compressions per signature for UXMSS.
-Most of that work can be cached up-front during the stateful key-generation, which only requires about <!-- CONST START UXMSS_MAX_KEYGEN_COMPRESSIONS_STATEFUL_ONLY -->133631<!-- CONST END UXMSS_MAX_KEYGEN_COMPRESSIONS_STATEFUL_ONLY --> SHA-256 compressions - and even that can be reduced by decreasing the UXMSS tree depth.
+Thankfully, signing with the stateful component of SHRINCS is very efficient and requires about <!-- CONST START UXMSS_MAX_SIGN_COMPRESSIONS_AVG -->184510<!-- CONST END UXMSS_MAX_SIGN_COMPRESSIONS_AVG --> SHA-256 compressions per signature for UXMSS.
+Most of that work can be cached up-front during the stateful key-generation, which only requires about <!-- CONST START UXMSS_MAX_KEYGEN_COMPRESSIONS_STATEFUL_ONLY -->174335<!-- CONST END UXMSS_MAX_KEYGEN_COMPRESSIONS_STATEFUL_ONLY --> SHA-256 compressions - and even that can be reduced by decreasing the UXMSS tree depth.
 
 The stateless component is much harder for low-power signers to work with because its parameters are more-or-less fixed, and it requires about <!-- CONST START STATELESS_SIGN_COMPRESSIONS_AVG -->1707229<!-- CONST END STATELESS_SIGN_COMPRESSIONS_AVG --> SHA-256 compressions to sign.
 To remedy this, hardware wallets can implement a software-level trade-off in SLH-DSA called *hypertree pruning*[^pruning] which reduces the secure signature budget of the key from 2<sup>40</sup> to some arbitrary lower bound, in exchange for significantly faster signing and key-generation.
@@ -427,8 +427,10 @@ Here follow the parameters of the stateful and stateless components.
 
 | Parameter | Value | Description |
 |:-:|:-:|:--|
-| `WOTS_C_CHAIN_BITS` | <!-- CONST START WOTS_C_CHAIN_BITS -->4<!-- CONST END WOTS_C_CHAIN_BITS --> | The number of bits encoded by each Winternitz key chain. |
-| `WOTS_C_CHAIN_COUNT` | <!-- CONST START WOTS_C_CHAIN_COUNT -->32<!-- CONST END WOTS_C_CHAIN_COUNT --> | The number of Winternitz chains. |
+| `WOTS_C_BASE` | <!-- CONST START WOTS_C_BASE -->24<!-- CONST END WOTS_C_BASE --> | The Winternitz chain base (each chain has length `WOTS_C_BASE`). |
+| `WOTS_C_CHAIN_COUNT` | <!-- CONST START WOTS_C_CHAIN_COUNT -->28<!-- CONST END WOTS_C_CHAIN_COUNT --> | The number of Winternitz chains (`24**28 > 2**128`). |
+| `WOTS_C_VERIFY_SUM` | <!-- CONST START WOTS_C_VERIFY_SUM -->210<!-- CONST END WOTS_C_VERIFY_SUM --> | The constant number of verifier chain steps per stateful WOTS+C signature. |
+| `WOTS_C_COUNTER_SIZE` | <!-- CONST START WOTS_C_COUNTER_SIZE -->3<!-- CONST END WOTS_C_COUNTER_SIZE --> | The byte width of the stateful WOTS+C grinding counter. |
 | `FXMSS_HEIGHT` | <!-- CONST START FXMSS_HEIGHT -->255<!-- CONST END FXMSS_HEIGHT --> | The maximum FXMSS leaf depth, also used as the fixed root height. |
 | `BXMSS_MAX_DEPTH` | <!-- CONST START BXMSS_MAX_DEPTH -->32<!-- CONST END BXMSS_MAX_DEPTH --> | The maximum FXMSS leaf depth for balanced trees. |
 | `FXMSS_INDEX_BITS` | <!-- CONST START FXMSS_INDEX_BITS -->32<!-- CONST END FXMSS_INDEX_BITS --> | The maximum width in bits of the FXMSS node index. |
@@ -456,12 +458,14 @@ We show formulas for how these are computed, using the integer operations define
 
 | Constant | Value | Formula | Description |
 |:-:|:-:|:-:|:-:|
-| `WOTS_C_CHAINS_SIZE` | <!-- CONST START WOTS_C_CHAINS_SIZE -->512<!-- CONST END WOTS_C_CHAINS_SIZE --> | `WOTS_C_CHAIN_COUNT * 16` | The byte size of a full set of concatenated WOTS chain hashes. |
-| `WOTS_C_CONSTANT_SUM` | <!-- CONST START WOTS_C_CONSTANT_SUM -->240<!-- CONST END WOTS_C_CONSTANT_SUM --> | `ceildiv((WOTS_C_CHAIN_COUNT - 1) * (2**WOTS_C_CHAIN_BITS - 1) + 2**WOTS_C_CHAIN_BITS - 2**(WOTS_C_CHAIN_BITS * WOTS_C_CHAIN_COUNT - 128), 2)` | The most likely sum for Winternitz hash chain indexes. |
-|`FXMSS_SIGNATURE_SIZE_MIN`| <!-- CONST START FXMSS_SIGNATURE_SIZE_MIN -->530<!-- CONST END FXMSS_SIGNATURE_SIZE_MIN --> | `2 + WOTS_C_CHAINS_SIZE + 16` | The minimum byte size of an FXMSS signature. |
-|`FXMSS_SIGNATURE_SIZE_MAX`| <!-- CONST START FXMSS_SIGNATURE_SIZE_MAX -->4594<!-- CONST END FXMSS_SIGNATURE_SIZE_MAX --> | `2 + WOTS_C_CHAINS_SIZE + 16 * FXMSS_HEIGHT` | The maximum byte size of an FXMSS signature. |
-|`SHRINCS_SF_SIGNATURE_SIZE_MIN`| <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MIN -->548<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MIN --> | `1 + 16 + 1 + FXMSS_SIGNATURE_SIZE_MIN` | The minimum byte size of a stateful SHRINCS signature: an indicator byte, a randomizer, a leaf index, and an FXMSS signature. |
-|`SHRINCS_SF_SIGNATURE_SIZE_MAX`| <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MAX -->4615<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MAX --> | `1 + 16 + ceildiv(FXMSS_INDEX_BITS, 8) + FXMSS_SIGNATURE_SIZE_MAX` | The maximum byte size of a stateful SHRINCS signature. Must stay below `SHRINCS_SL_SIGNATURE_SIZE`, so that the two signature shapes remain distinguishable by length. |
+| `WOTS_C_MODULUS` | <!-- CONST START WOTS_C_MODULUS -->442501521100279865673218454734216626176<!-- CONST END WOTS_C_MODULUS --> | `WOTS_C_BASE**WOTS_C_CHAIN_COUNT` | The base-`WOTS_C_BASE` message domain size. |
+| `WOTS_C_CHAINS_SIZE` | <!-- CONST START WOTS_C_CHAINS_SIZE -->448<!-- CONST END WOTS_C_CHAINS_SIZE --> | `WOTS_C_CHAIN_COUNT * 16` | The byte size of a full set of concatenated WOTS chain hashes. |
+| `WOTS_C_SIGNATURE_SIZE` | <!-- CONST START WOTS_C_SIGNATURE_SIZE -->451<!-- CONST END WOTS_C_SIGNATURE_SIZE --> | `WOTS_C_COUNTER_SIZE + WOTS_C_CHAINS_SIZE` | The byte size of a WOTS+C signature (counter plus chain hashes). |
+| `WOTS_C_CONSTANT_SUM` | <!-- CONST START WOTS_C_CONSTANT_SUM -->434<!-- CONST END WOTS_C_CONSTANT_SUM --> | `WOTS_C_CHAIN_COUNT * (WOTS_C_BASE - 1) - WOTS_C_VERIFY_SUM` | The fixed signing sum for Winternitz hash chain indexes. |
+|`FXMSS_SIGNATURE_SIZE_MIN`| <!-- CONST START FXMSS_SIGNATURE_SIZE_MIN -->467<!-- CONST END FXMSS_SIGNATURE_SIZE_MIN --> | `WOTS_C_SIGNATURE_SIZE + 16` | The minimum byte size of an FXMSS signature. |
+|`FXMSS_SIGNATURE_SIZE_MAX`| <!-- CONST START FXMSS_SIGNATURE_SIZE_MAX -->4531<!-- CONST END FXMSS_SIGNATURE_SIZE_MAX --> | `WOTS_C_SIGNATURE_SIZE + 16 * FXMSS_HEIGHT` | The maximum byte size of an FXMSS signature. |
+|`SHRINCS_SF_SIGNATURE_SIZE_MIN`| <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MIN -->485<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MIN --> | `1 + 16 + 1 + FXMSS_SIGNATURE_SIZE_MIN` | The minimum byte size of a stateful SHRINCS signature: an indicator byte, a randomizer, a leaf index, and an FXMSS signature. |
+|`SHRINCS_SF_SIGNATURE_SIZE_MAX`| <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MAX -->4552<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MAX --> | `1 + 16 + ceildiv(FXMSS_INDEX_BITS, 8) + FXMSS_SIGNATURE_SIZE_MAX` | The maximum byte size of a stateful SHRINCS signature. Must stay below `SHRINCS_SL_SIGNATURE_SIZE`, so that the two signature shapes remain distinguishable by length. |
 
 #### Stateless Constants
 
@@ -513,7 +517,7 @@ A function signature states the size of each value it takes and returns, in the 
 They are inert in the implementation, and the sizes they state are requirements on any implementation.
 
 - `Bytes[n]` is a byte string of exactly `n` bytes.
-  `n` may be an arithmetic expression over the constants this document defines, evaluated for the parameter set in force, as in `Bytes[2 + WOTS_C_CHAINS_SIZE]`.
+  `n` may be an arithmetic expression over the constants this document defines, evaluated for the parameter set in force, as in `Bytes[WOTS_C_SIGNATURE_SIZE]`.
 - `Bytes[a:b]` is a byte string of at least `a` and at most `b` bytes.
   Both bounds are inclusive, unlike a Python slice.
   Either may be omitted: `Bytes[a:]` is at least `a` bytes, and `Bytes[:b]` at most `b`.
@@ -1024,26 +1028,31 @@ def H(pk_seed: Bytes[16], ADRS: Union[XmssTree, FxmssTree, ForsTree], M_2: Bytes
 ##### `H_grind(...)`
 
 <!-- DOC START H_grind -->
-The `H_grind` tweaked hash function. Hashes a 32-byte `digest` and a grinding `counter` to produce
-a candidate for WOTS+C.
+The `H_grind` tweaked hash function. Hashes a 32-byte `digest` and a `WOTS_C_COUNTER_SIZE`-byte
+grinding `counter` to produce a full 32-byte candidate digest for base-`WOTS_C_BASE` WOTS+C.
 
 - Inputs:
   - `pk_seed`: a 16-byte public seed.
   - `ADRS`: a `WotsCGrind` address, of which only the leading 10 bytes are hashed.
   - `digest`: a 32-byte digest.
-  - `counter`: a 16-bit unsigned integer.
+  - `counter`: an unsigned integer in `[0, 2**(8 * WOTS_C_COUNTER_SIZE))`.
 - Output:
-  - a 16-byte hash.
+  - a 32-byte hash.
 
 This function is only used in the stateful path, and by both the signer and the verifier.
 
 ```py
-def H_grind(pk_seed: Bytes[16], ADRS: WotsCGrind, digest: Bytes[32], counter: UInt16) -> Bytes[16]:
-  return sha256(pk_seed + zeros(48) + ADRS.serialize()[:10] + digest + zeros(8) + to_bytes(counter, 2))[:16]
+def H_grind(pk_seed: Bytes[16], ADRS: WotsCGrind, digest: Bytes[32], counter: UInt32) -> Bytes[32]:
+  assert counter < 2**(8 * WOTS_C_COUNTER_SIZE)
+  return sha256(
+    pk_seed + zeros(48) + ADRS.serialize()[:10] + digest + zeros(7)
+    + to_bytes(counter, WOTS_C_COUNTER_SIZE)
+  )
 ```
 <!-- DOC END H_grind -->
 
-The extra 8 bytes of padding before the counter ensures the counter lines up with the SHA-256 message schedule word boundaries.
+The extra 7 bytes of padding before the 3-byte counter keep the post-midstate input to 52 bytes, fitting inside a single SHA-256 compression call.
+Unlike the other tweakable hashes, `H_grind` returns the full 32-byte SHA-256 digest so reduction modulo `WOTS_C_MODULUS = 24**28` (~2<sup>128.38</sup>) has negligible modular bias (< 2<sup>-128</sup>).
 
 Notice we only use the first 10 bytes of `ADRS`.
 This ensures the entire hash input fits inside a single SHA-256 compression call, given the cached `pk_seed` input.
@@ -1304,7 +1313,7 @@ If the signer revealed the correct nodes, then the verifier will have recomputed
 <sup>This diagram illustrates a simplified example of WOTS, using 4 hash chains of length 4 to sign an 8-bit message.</sup>
 
 As written, this would be insecure: Adversaries could forge signatures by finding a message which maps to a higher set of indexes.
-WOTS-TW uses additional checksum hash chains. WOTS+C instead prefixes the signature with a two-byte counter that maps the message to indexes that sum to a specific constant.
+WOTS-TW uses additional checksum hash chains. WOTS+C instead prefixes the signature with a three-byte counter that maps the message to indexes that sum to a specific constant.
 
 
 ### WOTS Algorithm
@@ -1369,9 +1378,9 @@ chain, with the hash index set to that step.
 - Inputs:
   - `node`: a 16-byte hash.
   - `start`: a 32-bit unsigned integer, the index of `node` in its hash chain, less than
-    `2**WOTS_C_CHAIN_BITS`.
+    `WOTS_C_BASE`.
   - `stop`: a 32-bit unsigned integer, the final chain index, at least `start` and at most
-    `2**WOTS_C_CHAIN_BITS - 1`.
+    `WOTS_C_BASE - 1`.
   - `pk_seed`: a 16-byte public seed.
   - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
   - `node_index`: a 32-bit unsigned integer, the index of the WOTS+C leaf in the FXMSS tree.
@@ -1391,7 +1400,7 @@ def wots_c_chain_iter(
     node_index: UInt32,
     chain_index: UInt32,
 ) -> Bytes[16]:
-  assert start <= stop < 2**WOTS_C_CHAIN_BITS
+  assert start <= stop < WOTS_C_BASE
 
   for j in range(start, stop):
     node = F(pk_seed, WotsCHash(node_height, node_index, chain_index, j), node)
@@ -1636,18 +1645,13 @@ WOTS+C replaces the checksum in WOTS-TW with a protocol requirement that any mes
 This prevents WOTS forgeries because an incremental increase in any index of a hash chain must be balanced out by decrementing a different index.
 It also ensures a fixed-work verifier because the total number of hash operations needed to complete every WOTS hash chain is fixed.
 
-The constant-sum parameter `WOTS_C_CONSTANT_SUM` is chosen to maximize the probability that a randomly selected set of indexes will sum to this value.
-It can be computed[^const_sum_general_formula] by:
+The constant-sum parameter `WOTS_C_CONSTANT_SUM` fixes the signing sum so that every verifier performs exactly `WOTS_C_VERIFY_SUM` (`<!-- CONST START WOTS_C_VERIFY_SUM -->210<!-- CONST END WOTS_C_VERIFY_SUM -->`) chain steps:
 
 ```py
-WOTS_C_CONSTANT_SUM = ceildiv(
-  (WOTS_C_CHAIN_COUNT - 1) * (2**WOTS_C_CHAIN_BITS - 1)
-  + 2**WOTS_C_CHAIN_BITS - 2**(WOTS_C_CHAIN_BITS * WOTS_C_CHAIN_COUNT - 128),
-  2,
-)
+WOTS_C_CONSTANT_SUM = WOTS_C_CHAIN_COUNT * (WOTS_C_BASE - 1) - WOTS_C_VERIFY_SUM
 ```
 
-Only a subset of index-sets have this "constant-sum" property - for the chosen parameters, about 2<sup><!-- CONST START WOTS_C_CONST_SUM_MESSAGES_LOG -->122<!-- CONST END WOTS_C_CONST_SUM_MESSAGES_LOG --></sup> out of the possible 2<sup>128</sup> sets of indexes.
+Only a subset of base-`WOTS_C_BASE` index vectors have this "constant-sum" property - for the chosen parameters, about 2<sup><!-- CONST START WOTS_C_CONST_SUM_MESSAGES_LOG -->115<!-- CONST END WOTS_C_CONST_SUM_MESSAGES_LOG --></sup> out of the `24**28` (~2<sup>128.38</sup>) possible vectors.
 To map a given message onto this subset, the signer must _grind_ a hash function applied to the message and a rolling integer counter.
 The hash function ensures the surjective mapping of messages to index-sets is one-way and distributed randomly.
 If the mapping were not one-way, an attacker could work backwards to find other messages valid under the same signature.
@@ -1655,7 +1659,7 @@ If the mapping were not one-way, an attacker could work backwards to find other 
 Eventually the signer finds a counter which maps the message to a set of indexes that sum to `WOTS_C_CONSTANT_SUM`.
 The signer MUST use the smallest such counter, so that grinding is deterministic.
 A parallel search can find a larger counter first, and must not return it.
-The signer writes this counter in the first two bytes of the WOTS+C signature, before the hash chain values.
+The signer writes this counter in the first `WOTS_C_COUNTER_SIZE` (`3`) bytes of the WOTS+C signature, before the hash chain values.
 The verifier rejects counters which don't map the message to a constant-sum index-set.
 It accepts every counter which does, so determinism protects the signer: signing the same message twice under one state with two different counters reveals two sets of chain values under one WOTS+C key.
 
@@ -1663,18 +1667,19 @@ It accepts every counter which does, so determinism protects the signer: signing
 #### `wots_c_map_digest(...)`
 
 <!-- DOC START wots_c_map_digest -->
-The WOTS+C digest map function. Evaluates a grinding `counter` and returns the constant-sum
-index set it yields, or null if the counter is invalid.
+The WOTS+C digest map function. Evaluates a grinding `counter` by reducing the 256-bit
+`H_grind` output modulo `WOTS_C_MODULUS` into `WOTS_C_CHAIN_COUNT` base-`WOTS_C_BASE`
+digits, returning the index set if it sums to `WOTS_C_CONSTANT_SUM`, or null otherwise.
 
 - Inputs:
   - `pk_seed`: a 16-byte public seed.
   - `message_digest`: a 32-byte intermediate message digest (from `H_msg_sf`).
   - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
   - `node_index`: a 32-bit unsigned integer, the index of the WOTS+C leaf in the FXMSS tree.
-  - `counter`: a 16-bit unsigned integer.
+  - `counter`: an unsigned integer in `[0, 2**(8 * WOTS_C_COUNTER_SIZE))`.
 - Output:
-  - a constant-sum set of hash chain indexes (`WOTS_C_CHAIN_COUNT` `WOTS_C_CHAIN_BITS`-bit
-    unsigned integers, each in `[0, 2**WOTS_C_CHAIN_BITS)`), or null.
+  - a constant-sum set of hash chain indexes (`WOTS_C_CHAIN_COUNT` integers, each in
+    `[0, WOTS_C_BASE)`), or null.
 
 This function is only used in the stateful path, and by both the signer and the verifier.
 
@@ -1684,10 +1689,16 @@ def wots_c_map_digest(
     message_digest: Bytes[32],
     node_height: UInt8,
     node_index: UInt32,
-    counter: UInt16,
+    counter: UInt32,
 ) -> Optional[Array[UInt16, WOTS_C_CHAIN_COUNT]]:
+  assert counter < 2**(8 * WOTS_C_COUNTER_SIZE)
   hashed = H_grind(pk_seed, WotsCGrind(node_height, node_index), message_digest, counter)
-  indexes = base_2b(hashed, WOTS_C_CHAIN_BITS, WOTS_C_CHAIN_COUNT)
+  # Reduce the full 256-bit digest modulo 24**28 (~2^128.38) so the base-24 bias is < 2^-128.
+  value = from_bytes(hashed) % WOTS_C_MODULUS
+  indexes = [0] * WOTS_C_CHAIN_COUNT
+  for i in range(WOTS_C_CHAIN_COUNT - 1, -1, -1):
+    indexes[i] = value % WOTS_C_BASE
+    value //= WOTS_C_BASE
   if sum(indexes) == WOTS_C_CONSTANT_SUM:
     return indexes
   else:
@@ -1699,8 +1710,8 @@ def wots_c_map_digest(
 #### `wots_c_grind_to_constant_sum(...)`
 
 <!-- DOC START wots_c_grind_to_constant_sum -->
-The WOTS+C grinding function. Grinds up to `2**16` counters until one maps `message_digest` to a
-constant-sum index set, returning the lowest such counter and its index set.
+The WOTS+C grinding function. Grinds up to `2**(8 * WOTS_C_COUNTER_SIZE)` counters until one maps
+`message_digest` to a constant-sum index set, returning the lowest such counter and its index set.
 
 - Inputs:
   - `pk_seed`: a 16-byte public seed.
@@ -1708,9 +1719,10 @@ constant-sum index set, returning the lowest such counter and its index set.
   - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
   - `node_index`: a 32-bit unsigned integer, the index of the WOTS+C leaf in the FXMSS tree.
 - Outputs:
-  - the smallest valid grinding `counter`: a 16-bit unsigned integer.
-  - the constant-sum set of hash chain indexes it yields: `WOTS_C_CHAIN_COUNT`
-    `WOTS_C_CHAIN_BITS`-bit unsigned integers, each in `[0, 2**WOTS_C_CHAIN_BITS)`.
+  - the smallest valid grinding `counter`: an unsigned integer in
+    `[0, 2**(8 * WOTS_C_COUNTER_SIZE))`.
+  - the constant-sum set of hash chain indexes it yields: `WOTS_C_CHAIN_COUNT` integers, each
+    in `[0, WOTS_C_BASE)`.
   - or `Err(WotsCGrindExhausted())`, in place of both.
 
 This function is only used in the stateful path, and only by the signer.
@@ -1718,8 +1730,8 @@ This function is only used in the stateful path, and only by the signer.
 ```py
 def wots_c_grind_to_constant_sum(
     pk_seed: Bytes[16], message_digest: Bytes[32], node_height: UInt8, node_index: UInt32
-) -> Result[tuple[UInt16, Array[UInt16, WOTS_C_CHAIN_COUNT]], WotsCGrindExhausted]:
-  for i in range(2**16):
+) -> Result[tuple[UInt32, Array[UInt16, WOTS_C_CHAIN_COUNT]], WotsCGrindExhausted]:
+  for i in range(2**(8 * WOTS_C_COUNTER_SIZE)):
     indexes = wots_c_map_digest(pk_seed, message_digest, node_height, node_index, i)
     if indexes is not None:
       return (i, indexes)
@@ -1728,8 +1740,8 @@ def wots_c_grind_to_constant_sum(
 ```
 <!-- DOC END wots_c_grind_to_constant_sum -->
 
-We max out at 2<sup>16</sup> grinding attempts because the counter is serialized as a 16-bit unsigned integer in the WOTS+C signature encoding - Counters larger than this would not fit into a signature.
-There is technically a chance that the signer may exhaust all of these attempts without finding a valid counter; however, we have engineered our parameter set such that this probability is less than 1 chance in 2<sup><!-- CONST START WOTS_C_GRIND_FAIL_PROBABILITY_LOG -->1450<!-- CONST END WOTS_C_GRIND_FAIL_PROBABILITY_LOG --></sup>[^wotsgrind] - practically impossible.
+We max out at 2<sup>24</sup> grinding attempts because the counter is serialized as a 24-bit unsigned integer in the WOTS+C signature encoding - Counters larger than this would not fit into a signature.
+There is technically a chance that the signer may exhaust all of these attempts without finding a valid counter; however, we have engineered our parameter set such that this probability is less than 1 chance in 2<sup><!-- CONST START WOTS_C_GRIND_FAIL_PROBABILITY_LOG -->2302<!-- CONST END WOTS_C_GRIND_FAIL_PROBABILITY_LOG --></sup>[^wotsgrind] - practically impossible.
 
 > [!NOTE]
 > [The `Err(WotsCGrindExhausted())` control path can typically be ignored in real-world implementations](#on-signing-fallibility).
@@ -1769,7 +1781,7 @@ def wots_c_pubkey_gen(
       WotsCPrf(node_height, node_index, tree_shape, tree_depth, i)
     )
     wots_pk[i] = wots_c_chain_iter(
-      sk, 0, 2**WOTS_C_CHAIN_BITS - 1, pk_seed, node_height, node_index, i
+      sk, 0, WOTS_C_BASE - 1, pk_seed, node_height, node_index, i
     )
 
   return T_sf(pk_seed, WotsCPk(node_height, node_index), concat(wots_pk))
@@ -1792,7 +1804,7 @@ leaf at `node_height` and `node_index` in the FXMSS tree.
   - `tree_shape`: an 8-bit unsigned integer, the FXMSS tree shape.
   - `tree_depth`: an 8-bit unsigned integer, the depth of the FXMSS tree.
 - Output:
-  - a `2 + WOTS_C_CHAINS_SIZE`-byte signature, or `Err(WotsCGrindExhausted())`.
+  - a `WOTS_C_SIGNATURE_SIZE`-byte signature, or `Err(WotsCGrindExhausted())`.
 
 This function is only used in the stateful path, and only by the signer.
 
@@ -1805,7 +1817,7 @@ def wots_c_sign(
     node_index: UInt32,
     tree_shape: UInt8,
     tree_depth: UInt8,
-) -> Result[Bytes[2 + WOTS_C_CHAINS_SIZE], WotsCGrindExhausted]:
+) -> Result[Bytes[WOTS_C_SIGNATURE_SIZE], WotsCGrindExhausted]:
   grinded = wots_c_grind_to_constant_sum(pk_seed, message_digest, node_height, node_index)
   if isinstance(grinded, Err):
     return grinded # practically impossible
@@ -1821,7 +1833,7 @@ def wots_c_sign(
     signature[i] = wots_c_chain_iter(
       sk, 0, indexes[i], pk_seed, node_height, node_index, i
     )
-  return to_bytes(counter, 2) + concat(signature)
+  return to_bytes(counter, WOTS_C_COUNTER_SIZE) + concat(signature)
 ```
 <!-- DOC END wots_c_sign -->
 
@@ -1836,7 +1848,7 @@ The WOTS+C verification function. Recovers a WOTS+C public key from a `signature
 `message_digest`.
 
 - Inputs:
-  - `signature`: a `2 + WOTS_C_CHAINS_SIZE`-byte signature.
+  - `signature`: a `WOTS_C_SIGNATURE_SIZE`-byte signature.
   - `message_digest`: a 32-byte message digest.
   - `pk_seed`: a 16-byte public seed.
   - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
@@ -1848,13 +1860,13 @@ This function is only used in the stateful path, and only by the verifier.
 
 ```py
 def wots_c_pubkey_from_sig(
-    signature: Bytes[2 + WOTS_C_CHAINS_SIZE],
+    signature: Bytes[WOTS_C_SIGNATURE_SIZE],
     message_digest: Bytes[32],
     pk_seed: Bytes[16],
     node_height: UInt8,
     node_index: UInt32,
 ) -> Optional[Bytes[16]]:
-  counter = from_bytes(signature[0:2])
+  counter = from_bytes(signature[0:WOTS_C_COUNTER_SIZE])
   indexes = wots_c_map_digest(pk_seed, message_digest, node_height, node_index, counter)
 
   # Reject if counter doesn't satisfy the constant-sum requirement.
@@ -1864,8 +1876,8 @@ def wots_c_pubkey_from_sig(
   wots_pk = [b''] * WOTS_C_CHAIN_COUNT
   for i in range(WOTS_C_CHAIN_COUNT):
     wots_pk[i] = wots_c_chain_iter(
-      signature[2+i*16 : 2+(i+1)*16], indexes[i], 2**WOTS_C_CHAIN_BITS - 1, pk_seed,
-      node_height, node_index, i
+      signature[WOTS_C_COUNTER_SIZE+i*16 : WOTS_C_COUNTER_SIZE+(i+1)*16],
+      indexes[i], WOTS_C_BASE - 1, pk_seed, node_height, node_index, i
     )
 
   return T_sf(pk_seed, WotsCPk(node_height, node_index), concat(wots_pk))
@@ -2433,7 +2445,8 @@ an FXMSS signature.
     `FXMSS_SHAPE_UNBALANCED` or `FXMSS_SHAPE_BALANCED`.
   - `tree_depth`: an 8-bit unsigned integer, the depth of the FXMSS tree.
 - Output:
-  - a `2 + 16 * (WOTS_C_CHAIN_COUNT + FXMSS_HEIGHT - leaf_height)`-byte signature, or `Err(WotsCGrindExhausted())`.
+  - a `WOTS_C_SIGNATURE_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)`-byte signature, or
+    `Err(WotsCGrindExhausted())`.
 
 This function is only used in the stateful path, and only by the signer.
 
@@ -2494,7 +2507,7 @@ WOTS+C leaf in the tree.
   - `leaf_height`: an 8-bit unsigned integer, the height of the WOTS+C signing leaf.
   - `signature`: a signature of length proportional to the leaf depth
     `FXMSS_HEIGHT - leaf_height`. Specifically:
-    `len(signature) == 2 + 16 * (WOTS_C_CHAIN_COUNT + FXMSS_HEIGHT - leaf_height)`.
+    `len(signature) == WOTS_C_SIGNATURE_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)`.
   - `message_digest`: a 32-byte message digest.
   - `pk_seed`: a 16-byte public seed.
 - Output:
@@ -2514,10 +2527,10 @@ def fxmss_pubkey_from_sig(
     pk_seed: Bytes[16],
 ) -> Optional[Bytes[16]]:
   # The authentication path has one node per level.
-  assert len(signature) == 2 + WOTS_C_CHAINS_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)
+  assert len(signature) == WOTS_C_SIGNATURE_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)
 
-  wots_sig = signature[0 : 2+WOTS_C_CHAINS_SIZE]
-  xmss_auth = signature[2+WOTS_C_CHAINS_SIZE : len(signature)]
+  wots_sig = signature[0 : WOTS_C_SIGNATURE_SIZE]
+  xmss_auth = signature[WOTS_C_SIGNATURE_SIZE : len(signature)]
   leaf_depth = FXMSS_HEIGHT - leaf_height
 
   node = wots_c_pubkey_from_sig(
@@ -3361,7 +3374,7 @@ def shrincs_verify(
     fxmss_signature = signature[17+leaf_index_size:]
 
     # The FXMSS part must be a WOTS+C signature plus leaf_depth merkle nodes.
-    if len(fxmss_signature) != 2 + WOTS_C_CHAINS_SIZE + leaf_depth * 16:
+    if len(fxmss_signature) != WOTS_C_SIGNATURE_SIZE + leaf_depth * 16:
       return False
 
     # Stateful signatures must be bound to the stateless keypair and context
@@ -3508,7 +3521,6 @@ This document is licensed under either the CC0-1.0 or MIT license, at your optio
 [^fxmss_node_index]: The key requirement for a valid FXMSS tree shape is that the indexes of all nodes must fit in a 32-bit unsigned integer. This means that while FXMSS trees can be up to 255 layers deep, only the leftmost 2<sup>32</sup> nodes in each layer are indexable. This provides plenty of space while maintaining a fixed max-length encoding for node indexes.
 [^last_two_sigs]: The last two UXMSS leaves are both at equal depth, and so their signatures both have the same length.
 [^bip340_sha256_bench]: https://github.com/mjthatch/bip340-vs-sha256
-[^const_sum_general_formula]: When `WOTS_C_CHAIN_BITS` does not divide 128, `base_2b` pads the trailing index with `WOTS_C_CHAIN_BITS * WOTS_C_CHAIN_COUNT - 128` zero low-order bits. The formula accounts for this, so the target remains centered over the actual index distribution. When `128 % WOTS_C_CHAIN_BITS == 0`, then one may use the much simpler formula `ceildiv(WOTS_C_CHAIN_COUNT * (2**WOTS_C_CHAIN_BITS - 1), 2)`. We use the general formula for flexibility across parameter sets.
 [^grafting]: "Grafting Trees: a Fault Attack against the SPHINCS framework", https://eprint.iacr.org/2018/102
 [^sphincs-faults]: "Practical Fault Injection Attacks on SPHINCS", https://eprint.iacr.org/2018/674
 [^buff]: "BUFFing signature schemes beyond unforgeability and the case of post-quantum signatures", https://eprint.iacr.org/2020/1525

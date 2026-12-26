@@ -20,7 +20,7 @@ STATELESS = StatelessParameterSet(
 
 # The stateful (WOTS+C + FXMSS) parameter set, used to populate the stateful
 # performance metrics templated into the specification.
-STATEFUL = StatefulParameterSet(WOTS_C_CHAIN_BITS)
+STATEFUL = StatefulParameterSet()
 
 # The most FXMSS leaves admitted by the FXMSS_INDEX_BITS node index.
 FXMSS_MAX_LEAVES_LOG = round(log2(STATEFUL.fxmss_max_leaves()), 2)
@@ -83,8 +83,10 @@ SHRINCS_SL_SIGN_COMPRESSIONS_REDUCTION_PERCENT = \
 SHRINCS_SL_VERIFY_COMPRESSIONS_REDUCTION_PERCENT = \
   round(100 * (1 - STATELESS_VERIFY_COMPRESSIONS_MAX / SLH_DSA_SHA2_128s.verify_compressions_max()))
 
-# WOTS+C grinding failure probability over 2**16 attempts.
-WOTS_C_GRIND_FAIL_PROBABILITY_LOG = floor(-STATEFUL.grind_fail_probability_log2(2**16))
+# WOTS+C grinding failure probability over 2**(8 * WOTS_C_COUNTER_SIZE) attempts.
+WOTS_C_GRIND_FAIL_PROBABILITY_LOG = floor(
+  -STATEFUL.grind_fail_probability_log2(2**(8 * WOTS_C_COUNTER_SIZE))
+)
 
 WOTS_C_CONST_SUM_MESSAGES_LOG = round(log2(STATEFUL.count_target_sum_messages(WOTS_C_CONSTANT_SUM)))
 
@@ -121,5 +123,5 @@ BXMSS_20_KEYGEN_COMPRESSIONS = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.bxmss_ke
 # Percentage by which a naive WOTS-TW-style checksum would inflate the stateful
 # signature, using the WOTS+C checksum chain count from the stateful ParameterSet.
 STATEFUL_WOTS_TW_SIZE_INCREASE_PERCENT = round(
-  100 * (16 * STATEFUL.wots_checksum_chains_hypothetical() - 2) / SHRINCS_SF_SIGNATURE_SIZE_MIN
+  100 * (16 * STATEFUL.wots_checksum_chains_hypothetical() - WOTS_C_COUNTER_SIZE) / SHRINCS_SF_SIGNATURE_SIZE_MIN
 )

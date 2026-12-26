@@ -99,7 +99,10 @@ def base_2b(x: bytes, b: int, out_len: int) -> list[int]:
 
 
 #  Parameters
-WOTS_C_CHAIN_BITS  = 4
+WOTS_C_BASE         = 24
+WOTS_C_CHAIN_COUNT  = 28
+WOTS_C_VERIFY_SUM   = 210
+WOTS_C_COUNTER_SIZE = 3
 WOTS_TW_CHAIN_BITS = 4
 SPHX_LAYER_COUNT   = 5
 SPHX_XMSS_HEIGHT   = 9
@@ -124,17 +127,14 @@ WOTS_TW_CHAIN_COUNT2          = 1 + sum(
 )
 WOTS_TW_CHAIN_COUNT           = WOTS_TW_CHAIN_COUNT1 + WOTS_TW_CHAIN_COUNT2
 WOTS_TW_CHAINS_SIZE           = WOTS_TW_CHAIN_COUNT * 16
-WOTS_C_CHAIN_COUNT            = ceildiv(128, WOTS_C_CHAIN_BITS)
+WOTS_C_MODULUS                = WOTS_C_BASE**WOTS_C_CHAIN_COUNT
 WOTS_C_CHAINS_SIZE            = WOTS_C_CHAIN_COUNT * 16
-WOTS_C_CONSTANT_SUM           = ceildiv(
-  (WOTS_C_CHAIN_COUNT - 1) * (2**WOTS_C_CHAIN_BITS - 1)
-  + 2**WOTS_C_CHAIN_BITS - 2**(WOTS_C_CHAIN_BITS * WOTS_C_CHAIN_COUNT - 128),
-  2,
-)
+WOTS_C_SIGNATURE_SIZE         = WOTS_C_COUNTER_SIZE + WOTS_C_CHAINS_SIZE
+WOTS_C_CONSTANT_SUM           = WOTS_C_CHAIN_COUNT * (WOTS_C_BASE - 1) - WOTS_C_VERIFY_SUM
 SPHX_XMSS_SIGNATURE_SIZE      = WOTS_TW_CHAINS_SIZE + 16 * SPHX_XMSS_HEIGHT
 HYPERTREE_SIGNATURE_SIZE      = SPHX_LAYER_COUNT * SPHX_XMSS_SIGNATURE_SIZE
-FXMSS_SIGNATURE_SIZE_MIN      = 2 + WOTS_C_CHAINS_SIZE + 16
-FXMSS_SIGNATURE_SIZE_MAX      = 2 + WOTS_C_CHAINS_SIZE + 16 * FXMSS_HEIGHT
+FXMSS_SIGNATURE_SIZE_MIN      = WOTS_C_SIGNATURE_SIZE + 16
+FXMSS_SIGNATURE_SIZE_MAX      = WOTS_C_SIGNATURE_SIZE + 16 * FXMSS_HEIGHT
 SHRINCS_SF_SIGNATURE_SIZE_MIN = 1 + 16 + 1 + FXMSS_SIGNATURE_SIZE_MIN
 SHRINCS_SF_SIGNATURE_SIZE_MAX = 1 + 16 + ceildiv(FXMSS_INDEX_BITS, 8) + FXMSS_SIGNATURE_SIZE_MAX
 FORS_DIGEST_SIZE              = ceildiv(SPHX_FORS_COUNT * SPHX_FORS_HEIGHT, 8)
@@ -483,22 +483,26 @@ def H(pk_seed: Bytes[16], ADRS: Union[XmssTree, FxmssTree, ForsTree], M_2: Bytes
   """
   return sha256(pk_seed + zeros(48) + ADRS.serialize() + M_2)[:16]
 
-def H_grind(pk_seed: Bytes[16], ADRS: WotsCGrind, digest: Bytes[32], counter: UInt16) -> Bytes[16]:
+def H_grind(pk_seed: Bytes[16], ADRS: WotsCGrind, digest: Bytes[32], counter: UInt32) -> Bytes[32]:
   """
-  The `H_grind` tweaked hash function. Hashes a 32-byte `digest` and a grinding `counter` to produce
-  a candidate for WOTS+C.
+  The `H_grind` tweaked hash function. Hashes a 32-byte `digest` and a `WOTS_C_COUNTER_SIZE`-byte
+  grinding `counter` to produce a full 32-byte candidate digest for base-`WOTS_C_BASE` WOTS+C.
 
   - Inputs:
     - `pk_seed`: a 16-byte public seed.
     - `ADRS`: a `WotsCGrind` address, of which only the leading 10 bytes are hashed.
     - `digest`: a 32-byte digest.
-    - `counter`: a 16-bit unsigned integer.
+    - `counter`: an unsigned integer in `[0, 2**(8 * WOTS_C_COUNTER_SIZE))`.
   - Output:
-    - a 16-byte hash.
+    - a 32-byte hash.
 
   This function is only used in the stateful path, and by both the signer and the verifier.
   """
-  return sha256(pk_seed + zeros(48) + ADRS.serialize()[:10] + digest + zeros(8) + to_bytes(counter, 2))[:16]
+  assert counter < 2**(8 * WOTS_C_COUNTER_SIZE)
+  return sha256(
+    pk_seed + zeros(48) + ADRS.serialize()[:10] + digest + zeros(7)
+    + to_bytes(counter, WOTS_C_COUNTER_SIZE)
+  )
 
 def PRF(
     pk_seed: Bytes[16], sk_seed: Bytes[16], ADRS: Union[WotsTwPrf, WotsCPrf, ForsPrf]
@@ -671,9 +675,9 @@ def wots_c_chain_iter(
   - Inputs:
     - `node`: a 16-byte hash.
     - `start`: a 32-bit unsigned integer, the index of `node` in its hash chain, less than
-      `2**WOTS_C_CHAIN_BITS`.
+      `WOTS_C_BASE`.
     - `stop`: a 32-bit unsigned integer, the final chain index, at least `start` and at most
-      `2**WOTS_C_CHAIN_BITS - 1`.
+      `WOTS_C_BASE - 1`.
     - `pk_seed`: a 16-byte public seed.
     - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
     - `node_index`: a 32-bit unsigned integer, the index of the WOTS+C leaf in the FXMSS tree.
@@ -683,7 +687,7 @@ def wots_c_chain_iter(
 
   This function is only used in the stateful path, and by both the signer and the verifier.
   """
-  assert start <= stop < 2**WOTS_C_CHAIN_BITS
+  assert start <= stop < WOTS_C_BASE
 
   for j in range(start, stop):
     node = F(pk_seed, WotsCHash(node_height, node_index, chain_index, j), node)
@@ -833,26 +837,33 @@ def wots_c_map_digest(
     message_digest: Bytes[32],
     node_height: UInt8,
     node_index: UInt32,
-    counter: UInt16,
+    counter: UInt32,
 ) -> Optional[Array[UInt16, WOTS_C_CHAIN_COUNT]]:
   """
-  The WOTS+C digest map function. Evaluates a grinding `counter` and returns the constant-sum
-  index set it yields, or null if the counter is invalid.
+  The WOTS+C digest map function. Evaluates a grinding `counter` by reducing the 256-bit
+  `H_grind` output modulo `WOTS_C_MODULUS` into `WOTS_C_CHAIN_COUNT` base-`WOTS_C_BASE`
+  digits, returning the index set if it sums to `WOTS_C_CONSTANT_SUM`, or null otherwise.
 
   - Inputs:
     - `pk_seed`: a 16-byte public seed.
     - `message_digest`: a 32-byte intermediate message digest (from `H_msg_sf`).
     - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
     - `node_index`: a 32-bit unsigned integer, the index of the WOTS+C leaf in the FXMSS tree.
-    - `counter`: a 16-bit unsigned integer.
+    - `counter`: an unsigned integer in `[0, 2**(8 * WOTS_C_COUNTER_SIZE))`.
   - Output:
-    - a constant-sum set of hash chain indexes (`WOTS_C_CHAIN_COUNT` `WOTS_C_CHAIN_BITS`-bit
-      unsigned integers, each in `[0, 2**WOTS_C_CHAIN_BITS)`), or null.
+    - a constant-sum set of hash chain indexes (`WOTS_C_CHAIN_COUNT` integers, each in
+      `[0, WOTS_C_BASE)`), or null.
 
   This function is only used in the stateful path, and by both the signer and the verifier.
   """
+  assert counter < 2**(8 * WOTS_C_COUNTER_SIZE)
   hashed = H_grind(pk_seed, WotsCGrind(node_height, node_index), message_digest, counter)
-  indexes = base_2b(hashed, WOTS_C_CHAIN_BITS, WOTS_C_CHAIN_COUNT)
+  # Reduce the full 256-bit digest modulo 24**28 (~2^128.38) so the base-24 bias is < 2^-128.
+  value = from_bytes(hashed) % WOTS_C_MODULUS
+  indexes = [0] * WOTS_C_CHAIN_COUNT
+  for i in range(WOTS_C_CHAIN_COUNT - 1, -1, -1):
+    indexes[i] = value % WOTS_C_BASE
+    value //= WOTS_C_BASE
   if sum(indexes) == WOTS_C_CONSTANT_SUM:
     return indexes
   else:
@@ -860,10 +871,10 @@ def wots_c_map_digest(
 
 def wots_c_grind_to_constant_sum(
     pk_seed: Bytes[16], message_digest: Bytes[32], node_height: UInt8, node_index: UInt32
-) -> Result[tuple[UInt16, Array[UInt16, WOTS_C_CHAIN_COUNT]], WotsCGrindExhausted]:
+) -> Result[tuple[UInt32, Array[UInt16, WOTS_C_CHAIN_COUNT]], WotsCGrindExhausted]:
   """
-  The WOTS+C grinding function. Grinds up to `2**16` counters until one maps `message_digest` to a
-  constant-sum index set, returning the lowest such counter and its index set.
+  The WOTS+C grinding function. Grinds up to `2**(8 * WOTS_C_COUNTER_SIZE)` counters until one maps
+  `message_digest` to a constant-sum index set, returning the lowest such counter and its index set.
 
   - Inputs:
     - `pk_seed`: a 16-byte public seed.
@@ -871,14 +882,15 @@ def wots_c_grind_to_constant_sum(
     - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
     - `node_index`: a 32-bit unsigned integer, the index of the WOTS+C leaf in the FXMSS tree.
   - Outputs:
-    - the smallest valid grinding `counter`: a 16-bit unsigned integer.
-    - the constant-sum set of hash chain indexes it yields: `WOTS_C_CHAIN_COUNT`
-      `WOTS_C_CHAIN_BITS`-bit unsigned integers, each in `[0, 2**WOTS_C_CHAIN_BITS)`.
+    - the smallest valid grinding `counter`: an unsigned integer in
+      `[0, 2**(8 * WOTS_C_COUNTER_SIZE))`.
+    - the constant-sum set of hash chain indexes it yields: `WOTS_C_CHAIN_COUNT` integers, each
+      in `[0, WOTS_C_BASE)`.
     - or `Err(WotsCGrindExhausted())`, in place of both.
 
   This function is only used in the stateful path, and only by the signer.
   """
-  for i in range(2**16):
+  for i in range(2**(8 * WOTS_C_COUNTER_SIZE)):
     indexes = wots_c_map_digest(pk_seed, message_digest, node_height, node_index, i)
     if indexes is not None:
       return (i, indexes)
@@ -916,7 +928,7 @@ def wots_c_pubkey_gen(
       WotsCPrf(node_height, node_index, tree_shape, tree_depth, i)
     )
     wots_pk[i] = wots_c_chain_iter(
-      sk, 0, 2**WOTS_C_CHAIN_BITS - 1, pk_seed, node_height, node_index, i
+      sk, 0, WOTS_C_BASE - 1, pk_seed, node_height, node_index, i
     )
 
   return T_sf(pk_seed, WotsCPk(node_height, node_index), concat(wots_pk))
@@ -929,7 +941,7 @@ def wots_c_sign(
     node_index: UInt32,
     tree_shape: UInt8,
     tree_depth: UInt8,
-) -> Result[Bytes[2 + WOTS_C_CHAINS_SIZE], WotsCGrindExhausted]:
+) -> Result[Bytes[WOTS_C_SIGNATURE_SIZE], WotsCGrindExhausted]:
   """
   The WOTS+C signing function. Produces a WOTS+C signature on a 32-byte `message_digest`, with the
   leaf at `node_height` and `node_index` in the FXMSS tree.
@@ -943,7 +955,7 @@ def wots_c_sign(
     - `tree_shape`: an 8-bit unsigned integer, the FXMSS tree shape.
     - `tree_depth`: an 8-bit unsigned integer, the depth of the FXMSS tree.
   - Output:
-    - a `2 + WOTS_C_CHAINS_SIZE`-byte signature, or `Err(WotsCGrindExhausted())`.
+    - a `WOTS_C_SIGNATURE_SIZE`-byte signature, or `Err(WotsCGrindExhausted())`.
 
   This function is only used in the stateful path, and only by the signer.
   """
@@ -962,10 +974,10 @@ def wots_c_sign(
     signature[i] = wots_c_chain_iter(
       sk, 0, indexes[i], pk_seed, node_height, node_index, i
     )
-  return to_bytes(counter, 2) + concat(signature)
+  return to_bytes(counter, WOTS_C_COUNTER_SIZE) + concat(signature)
 
 def wots_c_pubkey_from_sig(
-    signature: Bytes[2 + WOTS_C_CHAINS_SIZE],
+    signature: Bytes[WOTS_C_SIGNATURE_SIZE],
     message_digest: Bytes[32],
     pk_seed: Bytes[16],
     node_height: UInt8,
@@ -976,7 +988,7 @@ def wots_c_pubkey_from_sig(
   `message_digest`.
 
   - Inputs:
-    - `signature`: a `2 + WOTS_C_CHAINS_SIZE`-byte signature.
+    - `signature`: a `WOTS_C_SIGNATURE_SIZE`-byte signature.
     - `message_digest`: a 32-byte message digest.
     - `pk_seed`: a 16-byte public seed.
     - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
@@ -986,7 +998,7 @@ def wots_c_pubkey_from_sig(
 
   This function is only used in the stateful path, and only by the verifier.
   """
-  counter = from_bytes(signature[0:2])
+  counter = from_bytes(signature[0:WOTS_C_COUNTER_SIZE])
   indexes = wots_c_map_digest(pk_seed, message_digest, node_height, node_index, counter)
 
   # Reject if counter doesn't satisfy the constant-sum requirement.
@@ -996,8 +1008,8 @@ def wots_c_pubkey_from_sig(
   wots_pk = [b''] * WOTS_C_CHAIN_COUNT
   for i in range(WOTS_C_CHAIN_COUNT):
     wots_pk[i] = wots_c_chain_iter(
-      signature[2+i*16 : 2+(i+1)*16], indexes[i], 2**WOTS_C_CHAIN_BITS - 1, pk_seed,
-      node_height, node_index, i
+      signature[WOTS_C_COUNTER_SIZE+i*16 : WOTS_C_COUNTER_SIZE+(i+1)*16],
+      indexes[i], WOTS_C_BASE - 1, pk_seed, node_height, node_index, i
     )
 
   return T_sf(pk_seed, WotsCPk(node_height, node_index), concat(wots_pk))
@@ -1287,7 +1299,8 @@ def fxmss_sign(
       `FXMSS_SHAPE_UNBALANCED` or `FXMSS_SHAPE_BALANCED`.
     - `tree_depth`: an 8-bit unsigned integer, the depth of the FXMSS tree.
   - Output:
-    - a `2 + 16 * (WOTS_C_CHAIN_COUNT + FXMSS_HEIGHT - leaf_height)`-byte signature, or `Err(WotsCGrindExhausted())`.
+    - a `WOTS_C_SIGNATURE_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)`-byte signature, or
+      `Err(WotsCGrindExhausted())`.
 
   This function is only used in the stateful path, and only by the signer.
   """
@@ -1337,7 +1350,7 @@ def fxmss_pubkey_from_sig(
     - `leaf_height`: an 8-bit unsigned integer, the height of the WOTS+C signing leaf.
     - `signature`: a signature of length proportional to the leaf depth
       `FXMSS_HEIGHT - leaf_height`. Specifically:
-      `len(signature) == 2 + 16 * (WOTS_C_CHAIN_COUNT + FXMSS_HEIGHT - leaf_height)`.
+      `len(signature) == WOTS_C_SIGNATURE_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)`.
     - `message_digest`: a 32-byte message digest.
     - `pk_seed`: a 16-byte public seed.
   - Output:
@@ -1349,10 +1362,10 @@ def fxmss_pubkey_from_sig(
   This function is only used in the stateful path, and only by the verifier.
   """
   # The authentication path has one node per level.
-  assert len(signature) == 2 + WOTS_C_CHAINS_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)
+  assert len(signature) == WOTS_C_SIGNATURE_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)
 
-  wots_sig = signature[0 : 2+WOTS_C_CHAINS_SIZE]
-  xmss_auth = signature[2+WOTS_C_CHAINS_SIZE : len(signature)]
+  wots_sig = signature[0 : WOTS_C_SIGNATURE_SIZE]
+  xmss_auth = signature[WOTS_C_SIGNATURE_SIZE : len(signature)]
   leaf_depth = FXMSS_HEIGHT - leaf_height
 
   node = wots_c_pubkey_from_sig(
@@ -1957,7 +1970,7 @@ def shrincs_verify(
     fxmss_signature = signature[17+leaf_index_size:]
 
     # The FXMSS part must be a WOTS+C signature plus leaf_depth merkle nodes.
-    if len(fxmss_signature) != 2 + WOTS_C_CHAINS_SIZE + leaf_depth * 16:
+    if len(fxmss_signature) != WOTS_C_SIGNATURE_SIZE + leaf_depth * 16:
       return False
 
     # Stateful signatures must be bound to the stateless keypair and context

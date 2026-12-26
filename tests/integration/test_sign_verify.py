@@ -8,7 +8,7 @@ from impl import meta
 from impl.shrincs import (
   BXMSS_MAX_DEPTH, Err, FXMSS_HEIGHT, FXMSS_SHAPE_BALANCED, FXMSS_SHAPE_UNBALANCED,
   InvalidFxmssStructure, Result,
-  SHRINCS_SL_SIGNATURE_SIZE, WotsCGrindExhausted, shrincs_keygen,
+  SHRINCS_SL_SIGNATURE_SIZE, WOTS_C_COUNTER_SIZE, WotsCGrindExhausted, shrincs_keygen,
   shrincs_pubkey_from_seckey, shrincs_sign, shrincs_sf_leaf_select, shrincs_verify,
   wots_c_grind_to_constant_sum, wots_c_map_digest,
 )
@@ -236,10 +236,9 @@ class StatefulSigningTest(unittest.TestCase):
     ) -> Result[tuple[int, list[int]], WotsCGrindExhausted]:
       lowest = wots_c_grind_to_constant_sum(pk_seed, digest, node_height, node_index)
       assert not isinstance(lowest, Err), lowest
-      for counter in range(0xF000, 2**16):
+      for counter in range(lowest[0] + 1, 2**(8 * WOTS_C_COUNTER_SIZE)):
         indexes = wots_c_map_digest(pk_seed, digest, node_height, node_index, counter)
         if indexes is not None:
-          self.assertGreater(counter, lowest[0])
           return counter, indexes
       return Err(WotsCGrindExhausted())
 

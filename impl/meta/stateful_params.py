@@ -1,22 +1,16 @@
 from math import log2
-from dataclasses import dataclass
 
 from ..shrincs import (
-  ceildiv, FXMSS_INDEX_BITS, FXMSS_HEIGHT, SHRINCS_SECURITY_BITS
+  ceildiv, FXMSS_INDEX_BITS, FXMSS_HEIGHT,
+  WOTS_C_BASE, WOTS_C_CHAIN_COUNT, WOTS_C_CHAINS_SIZE, WOTS_C_CONSTANT_SUM,
+  WOTS_C_MODULUS, WOTS_C_SIGNATURE_SIZE, WOTS_C_VERIFY_SUM,
 )
 from .common import num_messages_sum, sha256_compressions
 
 
-@dataclass(frozen=True)
 class StatefulParameterSet:
-  log_w: int  # WOTS_C_CHAIN_BITS
-
   def __str__(self):
-    return f"w={2**self.log_w} len={self.chain_count()}"
-
-  def chain_count(self) -> int:
-    """Number of WOTS+C chains (WOTS_C_CHAIN_COUNT)."""
-    return ceildiv(SHRINCS_SECURITY_BITS, self.log_w)
+    return f"w={WOTS_C_BASE} len={WOTS_C_CHAIN_COUNT}"
 
   def fxmss_max_leaves(self) -> int:
     """
@@ -32,30 +26,11 @@ class StatefulParameterSet:
     """
     return 1 + sum(2**min(u, FXMSS_INDEX_BITS - 1) for u in range(FXMSS_HEIGHT))
 
-  def trail_bits(self) -> int:
-    """
-    Return the number of message bits which are used to define
-    (the high order bits of) the trailing WOTS index.
-    The trailing index may be less than `log_w` bits if `log_w` does not divide 128.
-    """
-    return SHRINCS_SECURITY_BITS - (self.chain_count() - 1) * self.log_w
-
   def count_target_sum_messages(self, target: int) -> int:
     """
     Return the total number of possible messages whose indices sum to `target`.
     """
-    w = 2 ** self.log_w
-
-    # The number of padding (low order) bits in the trailing index.
-    pad_bits = self.log_w - self.trail_bits()
-
-    # For each possible trailing index `v` in `[0, 1 << pad_bits, 2 << pad_bits, ...]`,
-    # count the number of combinations of the first `chains - 1` indices that sum to
-    # `target - v`. This gives the total number of valid index sets whose sum is `target`.
-    return sum(
-      num_messages_sum(w, self.chain_count() - 1, target - (i << pad_bits))
-      for i in range(2**self.trail_bits())
-    )
+    return num_messages_sum(WOTS_C_BASE, WOTS_C_CHAIN_COUNT, target)
 
   def target_sum_fail_probability_log2(self, target: int, tries: int) -> float:
     """
@@ -64,7 +39,7 @@ class StatefulParameterSet:
     Logic taken from https://gist.github.com/conduition/c19f00d9420eee009c9f33d9cd991bd6
     """
     # The number of invalid combinations (i.e. # of possible combos minus # of valid combos)
-    n_total = 2 ** SHRINCS_SECURITY_BITS
+    n_total = WOTS_C_MODULUS
     n_valid = self.count_target_sum_messages(target)
     n_invalid = n_total - n_valid
 
@@ -77,32 +52,17 @@ class StatefulParameterSet:
     #   log2(r ** tries) = log2(r) * tries
     return log2(r) * tries
 
-  def trailing_index_max(self) -> int:
-    """
-    Maximum of the last WOTS+C index digit. May be less than `w-1` for
-    `log_w` parameters which do not divide `SHRINCS_SECURITY_BITS`.
-    """
-    pad_bits = self.log_w - self.trail_bits()
-    return 2**self.log_w - 2**pad_bits
-
-  def constant_sum(self) -> int:
-    """The WOTS+C checksum target offset (WOTS_C_CONSTANT_SUM)."""
-    return ceildiv((self.chain_count() - 1) * (2**self.log_w - 1) + self.trailing_index_max(), 2)
-
-  def chains_size(self) -> int:
-    return self.chain_count() * 16
-
   def combine_cost(self) -> int:
     """SHA256 compressions to combine WOTS+C chain tips into the merkle root."""
-    return sha256_compressions(22 + self.chains_size())
+    return sha256_compressions(22 + WOTS_C_CHAINS_SIZE)
 
   def wots_keygen_cost(self) -> int:
     """SHA256 compressions to build one WOTS+C key (every chain to the top, plus combine_cost)."""
-    return self.chain_count() * 2**self.log_w + self.combine_cost()
+    return WOTS_C_CHAIN_COUNT * WOTS_C_BASE + self.combine_cost()
 
   def grind_fail_probability_log2(self, tries: int) -> float:
     """The probability that WOTS+C grinding fails after a certain number of grinding attempts."""
-    return self.target_sum_fail_probability_log2(self.constant_sum(), tries)
+    return self.target_sum_fail_probability_log2(WOTS_C_CONSTANT_SUM, tries)
 
   def expected_grinding_attempts(self) -> float:
     """Expected number of WOTS+C grinding attempts per accepted message."""
@@ -113,15 +73,14 @@ class StatefulParameterSet:
     Byte size of a stateful signature over a WOTS+C tree of `depth`.
     Setting `depth = 1` yields `SHRINCS_SF_SIGNATURE_SIZE_MIN`.
     """
-    return 1 + 16 + ceildiv(min(depth, FXMSS_INDEX_BITS), 8) + (2 + self.chains_size() + 16 * depth)
+    return 1 + 16 + ceildiv(min(depth, FXMSS_INDEX_BITS), 8) + (WOTS_C_SIGNATURE_SIZE + 16 * depth)
 
   def verify_compressions(self, depth: int) -> int:
     """
     SHA256 compressions to verify a stateful signature at `depth`:
     H_msg_sf + H_grind + recomputing WOTS+C chain tips + combining tips + `depth` merkle nodes.
     """
-    wots_verify = self.chain_count() * (2**self.log_w - 1) - self.constant_sum()
-    return 4 + 1 + wots_verify + self.combine_cost() + depth
+    return 4 + 1 + WOTS_C_VERIFY_SUM + self.combine_cost() + depth
 
   def verify_compressions_min(self) -> int:
     """Minimum SHA256 compressions to verify a stateful signature occurs at the highest leaf."""
@@ -149,8 +108,8 @@ class StatefulParameterSet:
       + sha256_compressions(16 + 9 + ctx_msg_size) # PRF_msg_sf HMAC inner
       + sha256_compressions(32)                    # PRF_msg_sf HMAC outer
       + self.expected_grinding_attempts()          # grinding
-      + self.constant_sum()                        # WOTS+C chain steps (F calls)
-      + self.chain_count()                         # one PRF call per WOTS+C chain
+      + WOTS_C_CONSTANT_SUM                        # WOTS+C chain steps (F calls)
+      + WOTS_C_CHAIN_COUNT                         # one PRF call per WOTS+C chain
       + depth * self.wots_keygen_cost()            # regenerating other leaves
       + depth * (depth - 1) / (2 * (depth + 1))    # merkle nodes (averaged over all leaves)
     )
@@ -169,8 +128,8 @@ class StatefulParameterSet:
       + sha256_compressions(16 + 9 + ctx_msg_size) # PRF_msg_sf HMAC inner
       + sha256_compressions(32)                    # PRF_msg_sf HMAC outer
       + self.expected_grinding_attempts()          # grinding
-      + self.constant_sum()                        # WOTS+C chain steps (F calls)
-      + self.chain_count()                         # one PRF call per WOTS+C chain
+      + WOTS_C_CONSTANT_SUM                        # WOTS+C chain steps (F calls)
+      + WOTS_C_CHAIN_COUNT                         # one PRF call per WOTS+C chain
       + (2**depth - 1) * self.wots_keygen_cost()   # regenerating other leaves
       + 2**depth - 1 - depth                       # merkle nodes
     )
@@ -189,5 +148,8 @@ class StatefulParameterSet:
     message (STATEFUL_WOTS_CHECKSUM_CHAINS_HYPOTHETICAL), used to estimate the
     size a WOTS+C checksum costs over a WOTS-TW checksum.
     """
-    checksum_max = self.chain_count() * (2**self.log_w - 1)
-    return ceildiv(checksum_max.bit_length(), self.log_w)
+    checksum_max = WOTS_C_CHAIN_COUNT * (WOTS_C_BASE - 1)
+    chains = 1
+    while WOTS_C_BASE**chains <= checksum_max:
+      chains += 1
+    return chains

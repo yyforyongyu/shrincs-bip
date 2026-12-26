@@ -79,7 +79,7 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"759a6b5e090187b5ec68cd47e03b7339" +
       b"b001fdf281e15e0cdf8f43c54ebc8a96" +
       b"0006" +
-      b"08aaad9493ab2c607c3c3addfa746b6b"
+      b"150854193f67de2cee3926b9858dda17"
     ),
     state_ctr=0,
     opt_rand=None
@@ -95,7 +95,7 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"759a6b5e090187b5ec68cd47e03b7339" +
       b"b001fdf281e15e0cdf8f43c54ebc8a96" +
       b"0006" +
-      b"08aaad9493ab2c607c3c3addfa746b6b"
+      b"150854193f67de2cee3926b9858dda17"
     ),
     state_ctr=2,
     opt_rand=None
@@ -111,7 +111,7 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"fd88bc133af444b91aa77bcd01bd27dd" +
       b"a8750154f486a3e00a563d51d96729ad" +
       b"0105" +
-      b"d5dab9e1d2e67006791e40f0a8e5f1a9"
+      b"84502d5ac7f038ede99e736683cb9fc7"
     ),
     state_ctr=22,
     opt_rand=None
@@ -127,7 +127,7 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"759a6b5e090187b5ec68cd47e03b7339" +
       b"b001fdf281e15e0cdf8f43c54ebc8a96" +
       b"0006" +
-      b"08aaad9493ab2c607c3c3addfa746b6b"
+      b"150854193f67de2cee3926b9858dda17"
     ),
     state_ctr=None,
     opt_rand=None
@@ -143,7 +143,7 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"18c9d2e2458f0582e6c6b00c8730d32e" +
       b"4f1e1570c8dba6513f40863fb1182bd0" +
       b"00ff" +
-      b"3f9abe47a311611b9c19528571e21f23"
+      b"9f4ef3db76afec5ff4be1270f2d56c58"
     ),
     state_ctr=64,
     opt_rand=None
@@ -159,7 +159,7 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"18c9d2e2458f0582e6c6b00c8730d32e" +
       b"4f1e1570c8dba6513f40863fb1182bd0" +
       b"00ff" +
-      b"3f9abe47a311611b9c19528571e21f23"
+      b"9f4ef3db76afec5ff4be1270f2d56c58"
     ),
     state_ctr=254,
     opt_rand=None
