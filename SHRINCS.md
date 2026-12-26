@@ -47,7 +47,7 @@ The minimum combined size of a SHRINCS public key and stateful signature is roug
 At a high level, a SHRINCS instance combines two hash-based signature schemes:
 
 1. A **stateful** component — a flexible XMSS (FXMSS) tree of one-time signatures.
-2. A **stateless** component — SLH-DSA[^slhdsa], the NIST-standardized variant of SPHINCS+[^sphincs+], with a non-standard parameter set.
+2. A **stateless** component — a SPHINCS+-style[^sphincs+] construction combining Winternitz-Leaf FORS (`WL-FORS`) with an asymmetric `WOTS+C` hypertree.
 
 A signature from either component is sufficient to pass verification.
 The signer can use the stateful component as a compact optimization, and use the stateless component when signing state is unavailable (lost, uncertain, or intentionally reset, e.g. after seed recovery).
@@ -63,8 +63,8 @@ An _unbalanced_ tree (UXMSS) minimizes the size of the first few signatures but 
 A _balanced_ tree (BXMSS) instead produces larger constant-size signatures, but can accommodate a greater total budget.
 
 The **stateless** component generates larger signatures, but does not require the signer to manage state.
-An SLH-DSA parameter set determines the _signature budget_ of the stateless component: the maximum number of signatures that may be produced under one public key while retaining the targeted security level.
-Standardized SLH-DSA supports a budget of 2<sup>64</sup> signatures; the non-standard parameter set used here reduces this to 2<sup>40</sup>, which in turn yields signatures smaller than SLH-DSA-SHA2-128s.
+Its `WL-FORS` and `WOTS+C` hypertree parameters determine the _signature budget_ of the stateless component: the maximum number of signatures that may be produced under one public key while retaining the targeted security level.
+Standardized SLH-DSA[^slhdsa] supports a budget of 2<sup>64</sup> signatures; the `WL-FORS` + `WOTS+C` construction used here targets a budget of 2<sup>40</sup>, which yields signatures much smaller than SLH-DSA-SHA2-128s.
 See [this rationale section](#why-not-use-a-standardized-slh-dsa-parameter-set) for an explanation of why this is safe.
 
 The stateful and stateless components can be viewed as distinct sub-schemes, with their own security properties, signature budgets, and performance profiles.
@@ -85,19 +85,15 @@ Public key and signature sizes are summarized below:
 | Item | Size (min - max) |
 |:--|:--|
 | Public key | 48 bytes |
-| Stateful signature | <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MIN -->548<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MIN --> - <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MAX -->4615<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MAX --> bytes |
-| Stateless signature | <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE -->5777<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE --> bytes |
+| Stateful signature | <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MIN -->548<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MIN --> - <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MAX -->4247<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MAX --> bytes |
+| Stateless signature | <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE -->4272<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE --> bytes |
 
 ### Relation to SLH-DSA
 
-The stateless component of SHRINCS uses the SLH-DSA algorithms defined in NIST FIPS-205 with a parameter set that is not among those standardized in FIPS-205 (see [Parameters](#parameters)).
-The hash functions are instantiated with SHA-256, as in the FIPS-205 parameter sets of the SHA2 family at security category 1.
+The stateless component of SHRINCS follows the high-level hypertree-plus-FTS architecture of NIST FIPS-205 (SLH-DSA) instantiated with SHA-256 at security category 1, but replaces FIPS-205 FORS and WOTS-TW with Winternitz-Leaf FORS (`WL-FORS`) and a constant-sum `WOTS+C` asymmetric hypertree (see [Parameters](#parameters)).
+Because the leaf structure, grinding counter, and asymmetric layer heights differ from FIPS-205, stateless SHRINCS signatures are not wire-compatible with FIPS-205 SLH-DSA implementations.
 
-The algorithms specified below, `slh_dsa_sign` and `slh_dsa_verify`, match the FIPS-205 algorithms `slh_sign` (Algorithm 22) and `slh_verify` (Algorithm 24), except that in this document `slh_dsa_sign` receives optional additional randomness from its caller rather than generating it internally as in FIPS-205 (Algorithm 22).
-An SLH-DSA implementation that supports custom parameter sets can therefore be used for the stateless component of SHRINCS, with a thin wrapper to produce SHRINCS signatures.
-
-This document respecifies these algorithms in full, rather than referring to FIPS-205, in order to present both components of SHRINCS in one consistent notation.
-The exact correspondence between parameters common between this document and FIPS-205 is given in [the section on stateless parameters](#stateless-parameters).
+This document specifies all stateless and stateful algorithms in full in one consistent notation.
 
 ## Performance
 
@@ -112,11 +108,11 @@ In this table we show exact compression counts, and show the maximum _compressio
 
 | Signing Component | Verify Cost in SHA-256 Compressions (min - max) | C/B (max) |
 |-|-|-|
-| Stateful SHRINCS | <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MIN -->255<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MIN --> - <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MAX -->509<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MAX --> | <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX -->0.465<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX --> |
-| Stateless SHRINCS | <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MIN -->467<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MIN --> - <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2792<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> | <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX -->0.483<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX --> |
+| Stateful SHRINCS | <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MIN -->255<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MIN --> - <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MAX -->486<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MAX --> | <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX -->0.465<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX --> |
+| Stateless SHRINCS | <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2050<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> | <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX -->0.48<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX --> |
 
 The variance in stateful verify compression count can be caused by signers supplying larger stateful signatures, which require additional hash invocations to verify.
-The variance in stateless compression count can be controlled by the signer with no change to signature size, and is owed to the fact that the signatures of the WOTS-TW subscheme have a non-constant verification cost which depends on a signer-controlled hash.
+Stateless verification cost is constant (<!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2050<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> compressions) because both WL-FORS leaves and the stateless WOTS+C hypertree enforce fixed chain-step sums.
 
 SHRINCS verification time can be reduced using CPU instructions designed specifically for SHA-256[^sha_ni_bench] or by evaluating independent SHA-256 computations in parallel with vectorized (SIMD) CPU instructions[^simd_bench].
 
@@ -136,14 +132,14 @@ Note this cost includes both stateful and stateless components.
 
 | Stateful Structure | Total Key Generation Cost in SHA-256 Compressions | Stateful Signature Budget |
 |-|-|-|
-| UXMSS; depth 31 | <!-- CONST START UXMSS_31_KEYGEN_COMPRESSIONS -->309054<!-- CONST END UXMSS_31_KEYGEN_COMPRESSIONS --> | 32 |
-| UXMSS; depth 255 | <!-- CONST START UXMSS_255_KEYGEN_COMPRESSIONS -->425982<!-- CONST END UXMSS_255_KEYGEN_COMPRESSIONS --> | 256 |
-| BXMSS; depth 5 | <!-- CONST START BXMSS_5_KEYGEN_COMPRESSIONS -->309054<!-- CONST END BXMSS_5_KEYGEN_COMPRESSIONS --> | 2<sup>5</sup> |
-| BXMSS; depth 8 | <!-- CONST START BXMSS_8_KEYGEN_COMPRESSIONS -->425982<!-- CONST END BXMSS_8_KEYGEN_COMPRESSIONS --> | 2<sup>8</sup> |
-| BXMSS; depth 10 | <!-- CONST START BXMSS_10_KEYGEN_COMPRESSIONS -->826878<!-- CONST END BXMSS_10_KEYGEN_COMPRESSIONS --> | 2<sup>10</sup> |
-| BXMSS; depth 12 | <!-- CONST START BXMSS_12_KEYGEN_COMPRESSIONS -->2430462<!-- CONST END BXMSS_12_KEYGEN_COMPRESSIONS --> | 2<sup>12</sup> |
-| BXMSS; depth 16 | <!-- CONST START BXMSS_16_KEYGEN_COMPRESSIONS -->34502142<!-- CONST END BXMSS_16_KEYGEN_COMPRESSIONS --> | 2<sup>16</sup> |
-| BXMSS; depth 20 | <!-- CONST START BXMSS_20_KEYGEN_COMPRESSIONS -->547649022<!-- CONST END BXMSS_20_KEYGEN_COMPRESSIONS --> | 2<sup>20</sup> |
+| UXMSS; depth 31 | <!-- CONST START UXMSS_31_KEYGEN_COMPRESSIONS -->223550<!-- CONST END UXMSS_31_KEYGEN_COMPRESSIONS --> | 32 |
+| UXMSS; depth <!-- CONST START FXMSS_HEIGHT -->232<!-- CONST END FXMSS_HEIGHT --> | <!-- CONST START UXMSS_MAX_KEYGEN_COMPRESSIONS -->328472<!-- CONST END UXMSS_MAX_KEYGEN_COMPRESSIONS --> | 233 |
+| BXMSS; depth 5 | <!-- CONST START BXMSS_5_KEYGEN_COMPRESSIONS -->223550<!-- CONST END BXMSS_5_KEYGEN_COMPRESSIONS --> | 2<sup>5</sup> |
+| BXMSS; depth 8 | <!-- CONST START BXMSS_8_KEYGEN_COMPRESSIONS -->340478<!-- CONST END BXMSS_8_KEYGEN_COMPRESSIONS --> | 2<sup>8</sup> |
+| BXMSS; depth 10 | <!-- CONST START BXMSS_10_KEYGEN_COMPRESSIONS -->741374<!-- CONST END BXMSS_10_KEYGEN_COMPRESSIONS --> | 2<sup>10</sup> |
+| BXMSS; depth 12 | <!-- CONST START BXMSS_12_KEYGEN_COMPRESSIONS -->2344958<!-- CONST END BXMSS_12_KEYGEN_COMPRESSIONS --> | 2<sup>12</sup> |
+| BXMSS; depth 16 | <!-- CONST START BXMSS_16_KEYGEN_COMPRESSIONS -->34416638<!-- CONST END BXMSS_16_KEYGEN_COMPRESSIONS --> | 2<sup>16</sup> |
+| BXMSS; depth 20 | <!-- CONST START BXMSS_20_KEYGEN_COMPRESSIONS -->547563518<!-- CONST END BXMSS_20_KEYGEN_COMPRESSIONS --> | 2<sup>20</sup> |
 
 SHRINCS key-generation performance can be improved by evaluating independent SHA-256 hashes in parallel using vectorized CPU instructions[^simd_bench][^sha256x8], or using CUDA or Vulkan[^vulkan].
 
@@ -158,9 +154,9 @@ SHRINCS signing performance depends on whether the signer uses the stateful or s
 
 | Signature Type | Average Signing Cost in SHA-256 Compressions | Stateful Signature Budget |
 |-|-|-|
-| Stateless[^stateless_sign_cost] | <!-- CONST START STATELESS_SIGN_COMPRESSIONS_AVG -->1707229<!-- CONST END STATELESS_SIGN_COMPRESSIONS_AVG --> | |
+| Stateless[^stateless_sign_cost] | <!-- CONST START STATELESS_SIGN_COMPRESSIONS_AVG -->2484475<!-- CONST END STATELESS_SIGN_COMPRESSIONS_AVG --> | |
 | Stateful (UXMSS; depth 31) | <!-- CONST START UXMSS_31_SIGN_COMPRESSIONS_AVG -->16510<!-- CONST END UXMSS_31_SIGN_COMPRESSIONS_AVG --> | 32 |
-| Stateful (UXMSS; depth 255) | <!-- CONST START UXMSS_255_SIGN_COMPRESSIONS_AVG -->133326<!-- CONST END UXMSS_255_SIGN_COMPRESSIONS_AVG --> | 256 |
+| Stateful (UXMSS; depth <!-- CONST START FXMSS_HEIGHT -->232<!-- CONST END FXMSS_HEIGHT -->) | <!-- CONST START UXMSS_MAX_SIGN_COMPRESSIONS_AVG -->121332<!-- CONST END UXMSS_MAX_SIGN_COMPRESSIONS_AVG --> | 233 |
 | Stateful (BXMSS; depth 5) | <!-- CONST START BXMSS_5_SIGN_COMPRESSIONS_AVG -->16522<!-- CONST END BXMSS_5_SIGN_COMPRESSIONS_AVG --> | 2<sup>5</sup> |
 | Stateful (BXMSS; depth 8) | <!-- CONST START BXMSS_8_SIGN_COMPRESSIONS_AVG -->133447<!-- CONST END BXMSS_8_SIGN_COMPRESSIONS_AVG --> | 2<sup>8</sup> |
 | Stateful (BXMSS; depth 10) | <!-- CONST START BXMSS_10_SIGN_COMPRESSIONS_AVG -->534341<!-- CONST END BXMSS_10_SIGN_COMPRESSIONS_AVG --> | 2<sup>10</sup> |
@@ -191,12 +187,12 @@ Signers and verifiers of SHRINCS **must not depend on unproven security properti
 
 ### Why not use a standardized SLH-DSA parameter set?
 
-The stateless component of SHRINCS uses a non-standard SLH-DSA parameter set, primarily to reduce the signature budget from 2<sup>64</sup> to 2<sup>40</sup> signatures per public key.
-Reducing the signature budget reduces the stateless signature size from 7,856 bytes for SLH-DSA-SHA2-128s to <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE -->5777<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE --> bytes for the stateless component of SHRINCS, a reduction of <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE_REDUCTION_PERCENT -->26<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE_REDUCTION_PERCENT -->%.
-The stateless parameter set also requires <!-- CONST START SHRINCS_SL_SIGN_COMPRESSIONS_REDUCTION_PERCENT -->23<!-- CONST END SHRINCS_SL_SIGN_COMPRESSIONS_REDUCTION_PERCENT -->% fewer SHA-256 compressions for average-case signing and <!-- CONST START SHRINCS_SL_VERIFY_COMPRESSIONS_REDUCTION_PERCENT -->28<!-- CONST END SHRINCS_SL_VERIFY_COMPRESSIONS_REDUCTION_PERCENT -->% fewer for worst-case verification than SLH-DSA-SHA2-128s.
+The stateless component of SHRINCS replaces standardized SLH-DSA with a SPHINCS+-style `WL-FORS` + `WOTS+C` hypertree construction targeting a 2<sup>40</sup> signature budget instead of 2<sup>64</sup>.
+Reducing the signature budget and adopting WL-FORS with a WOTS+C hypertree reduces the stateless signature size from 7,856 bytes for SLH-DSA-SHA2-128s to <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE -->4272<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE --> bytes, a reduction of <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE_REDUCTION_PERCENT -->46<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE_REDUCTION_PERCENT -->%.
+Worst-case stateless verification requires <!-- CONST START SHRINCS_SL_VERIFY_COMPRESSIONS_REDUCTION_PERCENT -->47<!-- CONST END SHRINCS_SL_VERIFY_COMPRESSIONS_REDUCTION_PERCENT -->% fewer SHA-256 compressions than SLH-DSA-SHA2-128s (at <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2050<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> constant compressions), while average signing uses <!-- CONST START STATELESS_SIGN_COMPRESSIONS_AVG -->2484475<!-- CONST END STATELESS_SIGN_COMPRESSIONS_AVG --> compressions (<!-- CONST START SHRINCS_SL_SIGN_COMPRESSIONS_RATIO -->1.12<!-- CONST END SHRINCS_SL_SIGN_COMPRESSIONS_RATIO -->x SLH-DSA-SHA2-128s).
 
 The 2<sup>40</sup> signature budget remains far beyond what could be exercised on-chain.
-With Bitcoin's current 4 MB block size limit, 200 years of blocks would consume approximately <!-- CONST START SHRINCS_SL_SIGNATURE_BUDGET_USED_200_YEARS_PERCENT -->0.66<!-- CONST END SHRINCS_SL_SIGNATURE_BUDGET_USED_200_YEARS_PERCENT -->% of a key's signature budget if all block space were used for stateless SHRINCS signatures under that public key.
+With Bitcoin's current 4 MB block size limit, 200 years of blocks would consume approximately <!-- CONST START SHRINCS_SL_SIGNATURE_BUDGET_USED_200_YEARS_PERCENT -->0.89<!-- CONST END SHRINCS_SL_SIGNATURE_BUDGET_USED_200_YEARS_PERCENT -->% of a key's signature budget if all block space were used for stateless SHRINCS signatures under that public key.
 
 The 2<sup>40</sup> signature budget is not reduced further for two reasons.
 
@@ -227,8 +223,7 @@ The selected parameter set balances signature size, signature budget, and key-ge
 
 ### Why these specific parameters?
 
-The stateless parameter set specified here was selected using automated parameter-search and analysis tools.[^sl_param_tool][^sl_param_search]
-Among the candidate parameter sets meeting the targeted security level and 2<sup>40</sup> signature budget, the stateless parameter set specified here minimizes signature size subject to keeping its key-generation cost, average signing cost, and worst-case verification cost at or below those of SLH-DSA-SHA2-128s.
+The stateless parameter set specified here was chosen to minimize signature size at the 128-bit classical / 64-bit quantum security level and 2<sup>40</sup> signature budget while keeping verification cost constant at <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2050<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> compressions (<!-- CONST START STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX -->0.48<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX --> C/B) and top-layer key generation at <!-- CONST START STATELESS_KEYGEN_COMPRESSIONS -->206847<!-- CONST END STATELESS_KEYGEN_COMPRESSIONS --> compressions, trading <!-- CONST START SHRINCS_SL_SIGN_COMPRESSIONS_RATIO -->1.12<!-- CONST END SHRINCS_SL_SIGN_COMPRESSIONS_RATIO -->x average signing cost relative to SLH-DSA-SHA2-128s for a <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE -->4272<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE -->-byte stateless signature.
 
 The stateful parameter set specified here keeps its worst-case verification cost per signature byte close to that of the stateless component.
 One way the stateful signature size could be reduced further is to increase `WOTS_C_CHAIN_BITS`, which decreases `WOTS_C_CHAIN_COUNT`.
@@ -239,15 +234,9 @@ This leaves room for a witness discount that partly compensates for the larger s
 Such a discount could increase effective block capacity without a proportional increase in worst-case signature-verification work.
 This specification does not define such a discount.
 
-### Why not use a SPHINCS+ variant with smaller signatures for the stateless component?
+### Why use WL-FORS and a WOTS+C hypertree for the stateless component?
 
-Using the SLH-DSA algorithms defined in FIPS-205 allows an SLH-DSA implementation that supports custom parameter sets to be adapted for the stateless component specified here with little additional work.
-The stateless component also benefits from analysis of these algorithms conducted during the development and standardization of SLH-DSA.
-
-This choice comes at the cost of larger signatures.
-For the same 2<sup>40</sup> signature budget, using SPHINCS+C[^sphincs+c] or replacing FORS with PORS+FP[^porsfp] could produce stateless signatures approximately 15% smaller than those specified here.
-
-The ability to reuse SLH-DSA implementations and draw on its existing security analysis justifies this size trade-off.
+Winternitz-Leaf FORS (`WL-FORS`, <!-- CONST START WL_FORS_SIGNATURE_SIZE -->1536<!-- CONST END WL_FORS_SIGNATURE_SIZE --> bytes) combined with an asymmetric <!-- CONST START SPHX_LAYER_COUNT -->5<!-- CONST END SPHX_LAYER_COUNT -->-layer `WOTS+C` hypertree (`SPHX_LAYER_HEIGHTS = <!-- CONST START SPHX_LAYER_HEIGHTS -->(9, 9, 9, 9, 8)<!-- CONST END SPHX_LAYER_HEIGHTS -->`, total height `H = <!-- CONST START SPHX_TOTAL_HEIGHT -->44<!-- CONST END SPHX_TOTAL_HEIGHT -->`) yields a <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE -->4272<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE -->-byte stateless signature at the 2<sup>40</sup> signature budget, constant verification work (<!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2050<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> compressions, <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX -->0.48<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX --> C/B), <!-- CONST START STATELESS_KEYGEN_COMPRESSIONS -->206847<!-- CONST END STATELESS_KEYGEN_COMPRESSIONS --> top-layer key-generation compressions, and unified constant-sum WOTS+C across both signing paths.
 
 ### Why not a hybrid scheme?
 
@@ -283,16 +272,11 @@ The instance of SHRINCS specified here uses 16-byte outputs for its tweakable ha
 SHA-256 is already part of Bitcoin's consensus rules and fundamental to Bitcoin's security.
 Using it for SHRINCS avoids adding another hash function to consensus validation and allows implementations to reuse existing code and any available hardware acceleration.
 
-### Why use WOTS+C in the stateful path?
+### Why use WOTS+C instead of WOTS-TW?
 
-SLH-DSA signs with WOTS-TW, the Winternitz one-time signature scheme with a checksum.
-The stateful path instead uses WOTS+C,[^sphincs+c] a variant that produces smaller signatures.
-WOTS+C is not compatible with SLH-DSA, so it is used only on the stateful path, where compatibility is not required.
-
-An alternative choice would be to use WOTS-TW in the stateful path too, which would reduce code surface at the cost of signature size and verification time.
-With the parameter set specified here, this would result in stateful signatures up to approximately <!-- CONST START STATEFUL_WOTS_TW_SIZE_INCREASE_PERCENT -->8<!-- CONST END STATEFUL_WOTS_TW_SIZE_INCREASE_PERCENT -->% larger and require more hash computations for verification on average, although the exact number would depend on the signed message (which could be controlled by a malicious signer).
-The additional code complexity appears to be worth the efficiency gains in this case:
-The stateful component exists to reduce signature size and verification cost, and thus the WOTS+C optimization is warranted.
+FIPS-205 SLH-DSA signs with WOTS-TW, the Winternitz one-time signature scheme with explicit checksum chains.
+SHRINCS instead uses WOTS+C[^sphincs+c] on both the stateful (`32 x 16`) and stateless (`25 x 32`) paths.
+Replacing explicit checksum chains with a constant-sum grinding counter eliminates checksum chains on every layer, reduces signature size (saving approximately <!-- CONST START STATEFUL_WOTS_TW_SIZE_INCREASE_PERCENT -->8<!-- CONST END STATEFUL_WOTS_TW_SIZE_INCREASE_PERCENT -->% on the stateful path and over 150 bytes per hypertree layer on the stateless path), and makes verification work strictly constant rather than dependent on a signer-controlled message hash.
 
 ### Why combine stateful and stateless signatures?
 
@@ -301,9 +285,9 @@ Although SHRINCS also supports a stateless path, its stateful path requires sign
 This state-management burden introduces implementation complexity, and incorrect state management can compromise security.
 
 Signers using the stateful component accept this implementation complexity and its associated risks in exchange for smaller signatures and a lower maximum verification cost.
-The smallest stateful signature is approximately <!-- CONST START STATEFUL_SIG_SIZE_RATIO -->10.54<!-- CONST END STATEFUL_SIG_SIZE_RATIO --> times smaller than a stateless signature.
-Verification of a maximum-depth stateful signature requires <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MAX -->509<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MAX --> SHA-256 compressions.
-A stateless signature requires at most <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2792<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> SHA-256 compressions, approximately <!-- CONST START STATEFUL_VERIFY_SPEED_RATIO -->5.49<!-- CONST END STATEFUL_VERIFY_SPEED_RATIO --> times as many.
+The smallest stateful signature is approximately <!-- CONST START STATEFUL_SIG_SIZE_RATIO -->7.8<!-- CONST END STATEFUL_SIG_SIZE_RATIO --> times smaller than a stateless signature.
+Verification of a maximum-depth stateful signature requires <!-- CONST START STATEFUL_VERIFY_COMPRESSIONS_MAX -->486<!-- CONST END STATEFUL_VERIFY_COMPRESSIONS_MAX --> SHA-256 compressions.
+A stateless signature requires at most <!-- CONST START STATELESS_VERIFY_COMPRESSIONS_MAX -->2050<!-- CONST END STATELESS_VERIFY_COMPRESSIONS_MAX --> SHA-256 compressions, approximately <!-- CONST START STATEFUL_VERIFY_SPEED_RATIO -->4.22<!-- CONST END STATEFUL_VERIFY_SPEED_RATIO --> times as many.
 
 The stateless component provides a recovery path for every keypair.
 A keypair that supports only stateful signing cannot sign once its state is lost.
@@ -359,10 +343,10 @@ Meanwhile, the FXMSS verifier is left open to accept signatures from unorthodox 
 
 ### Does FXMSS have a big enough signature budget?
 
-FXMSS admits trees of depth at most <!-- CONST START FXMSS_HEIGHT -->255<!-- CONST END FXMSS_HEIGHT -->.
+FXMSS admits trees of depth at most <!-- CONST START FXMSS_HEIGHT -->232<!-- CONST END FXMSS_HEIGHT -->.
 FXMSS node indices are at most <!-- CONST START FXMSS_INDEX_BITS -->32<!-- CONST END FXMSS_INDEX_BITS --> bits wide, so BXMSS trees are limited to depth <!-- CONST START BXMSS_MAX_DEPTH -->32<!-- CONST END BXMSS_MAX_DEPTH -->.
 A BXMSS tree at that depth contains 2<sup><!-- CONST START BXMSS_MAX_DEPTH -->32<!-- CONST END BXMSS_MAX_DEPTH --></sup> WOTS+C leaves.
-An FXMSS shape which maximizes indexable leaf surface can hold up to \~2<sup><!-- CONST START FXMSS_MAX_LEAVES_LOG -->38.81<!-- CONST END FXMSS_MAX_LEAVES_LOG --></sup> WOTS+C leaves.
+An FXMSS shape which maximizes indexable leaf surface can hold up to \~2<sup><!-- CONST START FXMSS_MAX_LEAVES_LOG -->38.66<!-- CONST END FXMSS_MAX_LEAVES_LOG --></sup> WOTS+C leaves.
 
 However, this is impractical because FXMSS is a single-tree design XMSS-variant.
 A single-tree design puts a fundamental limit on the signer: *The signature budget is limited to the number of WOTS+C keys that can be constructed **up-front,*** during key-generation.
@@ -399,17 +383,17 @@ One may wonder: Why not support full 64-bit FXMSS leaf indexing?
 
 The concrete bound for the stateful path in [the security analysis](https://github.com/SHRINCS/Security-Analysis) weakens as the number of WOTS+C leaves in the FXMSS tree grows.
 To address this, we must restrict the size of FXMSS trees.
-With a maximum leaf index size of <!-- CONST START FXMSS_INDEX_BITS -->32<!-- CONST END FXMSS_INDEX_BITS --> bits, signers can create at most \~2<sup><!-- CONST START FXMSS_MAX_LEAVES_LOG -->38.81<!-- CONST END FXMSS_MAX_LEAVES_LOG --></sup> WOTS+C leaves with a special shape that maximizes indexable leaf surface in the tree.
+With a maximum leaf index size of <!-- CONST START FXMSS_INDEX_BITS -->32<!-- CONST END FXMSS_INDEX_BITS --> bits, signers can create at most \~2<sup><!-- CONST START FXMSS_MAX_LEAVES_LOG -->38.66<!-- CONST END FXMSS_MAX_LEAVES_LOG --></sup> WOTS+C leaves with a special shape that maximizes indexable leaf surface in the tree.
 
 
 ### What about hardware wallets?
 
 Low-power signers, especially early-generation hardware wallets, typically lack the fast and highly-parallel computing hardware needed for efficient key-generation and signing in a hash-based signature scheme.[^ledger-bench][^trezor-bench]
 
-Thankfully, signing with the stateful component of SHRINCS is very efficient and requires about <!-- CONST START UXMSS_255_SIGN_COMPRESSIONS_AVG -->133326<!-- CONST END UXMSS_255_SIGN_COMPRESSIONS_AVG --> SHA-256 compressions per signature for UXMSS.
-Most of that work can be cached up-front during the stateful key-generation, which only requires about <!-- CONST START UXMSS_255_KEYGEN_COMPRESSIONS_STATEFUL_ONLY -->133631<!-- CONST END UXMSS_255_KEYGEN_COMPRESSIONS_STATEFUL_ONLY --> SHA-256 compressions - and even that can be reduced by decreasing the UXMSS tree depth.
+Thankfully, signing with the stateful component of SHRINCS is very efficient and requires about <!-- CONST START UXMSS_MAX_SIGN_COMPRESSIONS_AVG -->121332<!-- CONST END UXMSS_MAX_SIGN_COMPRESSIONS_AVG --> SHA-256 compressions per signature for max-depth UXMSS.
+Most of that work can be cached up-front during the stateful key-generation, which only requires about <!-- CONST START UXMSS_MAX_KEYGEN_COMPRESSIONS_STATEFUL_ONLY -->121625<!-- CONST END UXMSS_MAX_KEYGEN_COMPRESSIONS_STATEFUL_ONLY --> SHA-256 compressions - and even that can be reduced by decreasing the UXMSS tree depth.
 
-The stateless component is much harder for low-power signers to work with because its parameters are more-or-less fixed, and it requires about <!-- CONST START STATELESS_SIGN_COMPRESSIONS_AVG -->1707229<!-- CONST END STATELESS_SIGN_COMPRESSIONS_AVG --> SHA-256 compressions to sign.
+The stateless component is much harder for low-power signers to work with because its parameters are more-or-less fixed, and it requires about <!-- CONST START STATELESS_SIGN_COMPRESSIONS_AVG -->2484475<!-- CONST END STATELESS_SIGN_COMPRESSIONS_AVG --> SHA-256 compressions to sign.
 To remedy this, hardware wallets can implement a software-level trade-off in SLH-DSA called *hypertree pruning*[^pruning] which reduces the secure signature budget of the key from 2<sup>40</sup> to some arbitrary lower bound, in exchange for significantly faster signing and key-generation.
 
 Since these hardware wallets typically have very weak processing power and require human interaction to produce a set of signatures, a signature budget of 2<sup>40</sup> is already overkill in this context, and so can safely be reduced while preserving the stateless property of SLH-DSA (assuming the key is not exported to a higher-power signing device).
@@ -429,22 +413,25 @@ Here follow the parameters of the stateful and stateless components.
 |:-:|:-:|:--|
 | `WOTS_C_CHAIN_BITS` | <!-- CONST START WOTS_C_CHAIN_BITS -->4<!-- CONST END WOTS_C_CHAIN_BITS --> | The number of bits encoded by each Winternitz key chain. |
 | `WOTS_C_CHAIN_COUNT` | <!-- CONST START WOTS_C_CHAIN_COUNT -->32<!-- CONST END WOTS_C_CHAIN_COUNT --> | The number of Winternitz chains. |
-| `FXMSS_HEIGHT` | <!-- CONST START FXMSS_HEIGHT -->255<!-- CONST END FXMSS_HEIGHT --> | The maximum FXMSS leaf depth, also used as the fixed root height. |
+| `FXMSS_HEIGHT` | <!-- CONST START FXMSS_HEIGHT -->232<!-- CONST END FXMSS_HEIGHT --> | The maximum FXMSS leaf depth, also used as the fixed root height. |
 | `BXMSS_MAX_DEPTH` | <!-- CONST START BXMSS_MAX_DEPTH -->32<!-- CONST END BXMSS_MAX_DEPTH --> | The maximum FXMSS leaf depth for balanced trees. |
 | `FXMSS_INDEX_BITS` | <!-- CONST START FXMSS_INDEX_BITS -->32<!-- CONST END FXMSS_INDEX_BITS --> | The maximum width in bits of the FXMSS node index. |
 
 #### Stateless Parameters
 
-The FIPS-205 column gives the name of the parameter in FIPS-205.
-
-| Parameter | FIPS-205 | Value | Description |
-|:-:|:-:|:-:|:--|
-| — | `n` | 16 | The byte length of the hash outputs, i.e. the security parameter. It is not a named parameter in SHRINCS: the tweakable hash functions and pseudorandom functions truncate their output to 16 bytes, while the message digest functions return 32 bytes. |
-| `WOTS_TW_CHAIN_BITS` | `lg_w` | <!-- CONST START WOTS_TW_CHAIN_BITS -->4<!-- CONST END WOTS_TW_CHAIN_BITS --> | The number of bits encoded by each Winternitz key chain. |
-| `SPHX_LAYER_COUNT` | `d` | <!-- CONST START SPHX_LAYER_COUNT -->5<!-- CONST END SPHX_LAYER_COUNT --> | The number of XMSS layers in the SLH-DSA hypertree. |
-| `SPHX_XMSS_HEIGHT` | `h'` | <!-- CONST START SPHX_XMSS_HEIGHT -->9<!-- CONST END SPHX_XMSS_HEIGHT --> | The height of each XMSS layer within the SLH-DSA hypertree. |
-| `SPHX_FORS_HEIGHT` | `a` | <!-- CONST START SPHX_FORS_HEIGHT -->13<!-- CONST END SPHX_FORS_HEIGHT --> | The height of each FORS tree used in the SLH-DSA signature. |
-| `SPHX_FORS_COUNT` | `k` | <!-- CONST START SPHX_FORS_COUNT -->10<!-- CONST END SPHX_FORS_COUNT --> | The number of FORS trees used in the SLH-DSA signature. |
+| Parameter | Value | Description |
+|:-:|:-:|:--|
+| — | 16 | The byte length of the hash outputs, i.e. the security parameter. Tweakable hash functions and PRFs truncate to 16 bytes, while message digest functions return 32 bytes. |
+| `SL_WOTS_C_CHAIN_BITS` | <!-- CONST START SL_WOTS_C_CHAIN_BITS -->5<!-- CONST END SL_WOTS_C_CHAIN_BITS --> | The number of bits encoded by each stateless WOTS+C chain (`w = 32`). |
+| `SL_WOTS_C_CHAIN_COUNT` | <!-- CONST START SL_WOTS_C_CHAIN_COUNT -->25<!-- CONST END SL_WOTS_C_CHAIN_COUNT --> | The number of Winternitz chains per stateless WOTS+C key. |
+| `SL_WOTS_C_ZERO_BITS` | <!-- CONST START SL_WOTS_C_ZERO_BITS -->3<!-- CONST END SL_WOTS_C_ZERO_BITS --> | Leading zero bits enforced on each stateless WOTS+C grind hash (`3 + 25 * 5 = 128`). |
+| `SL_WOTS_C_COUNTER_SIZE` | <!-- CONST START SL_WOTS_C_COUNTER_SIZE -->3<!-- CONST END SL_WOTS_C_COUNTER_SIZE --> | Byte width of the stateless WOTS+C grinding counter. |
+| `SL_WOTS_C_VERIFY_SUM` | <!-- CONST START SL_WOTS_C_VERIFY_SUM -->275<!-- CONST END SL_WOTS_C_VERIFY_SUM --> | Constant verification chain-step sum per stateless WOTS+C signature. |
+| `SPHX_LAYER_HEIGHTS` | <!-- CONST START SPHX_LAYER_HEIGHTS -->(9, 9, 9, 9, 8)<!-- CONST END SPHX_LAYER_HEIGHTS --> | Per-layer heights of the asymmetric 5-layer XMSS hypertree (`H = 44`). |
+| `WL_FORS_DIGITS` | <!-- CONST START WL_FORS_DIGITS -->2<!-- CONST END WL_FORS_DIGITS --> | Number of Winternitz digit chains per WL-FORS leaf. |
+| `WL_FORS_CHAIN_BITS` | <!-- CONST START WL_FORS_CHAIN_BITS -->5<!-- CONST END WL_FORS_CHAIN_BITS --> | Bit width of each WL-FORS leaf digit chain (`w = 32`). |
+| `WL_FORS_HEIGHT` | <!-- CONST START WL_FORS_HEIGHT -->9<!-- CONST END WL_FORS_HEIGHT --> | The height of each WL-FORS Merkle tree. |
+| `WL_FORS_COUNT` | <!-- CONST START WL_FORS_COUNT -->8<!-- CONST END WL_FORS_COUNT --> | The number of WL-FORS trees per forest. |
 
 
 ### Derived Constants
@@ -459,32 +446,37 @@ We show formulas for how these are computed, using the integer operations define
 | `WOTS_C_CHAINS_SIZE` | <!-- CONST START WOTS_C_CHAINS_SIZE -->512<!-- CONST END WOTS_C_CHAINS_SIZE --> | `WOTS_C_CHAIN_COUNT * 16` | The byte size of a full set of concatenated WOTS chain hashes. |
 | `WOTS_C_CONSTANT_SUM` | <!-- CONST START WOTS_C_CONSTANT_SUM -->240<!-- CONST END WOTS_C_CONSTANT_SUM --> | `ceildiv((WOTS_C_CHAIN_COUNT - 1) * (2**WOTS_C_CHAIN_BITS - 1) + 2**WOTS_C_CHAIN_BITS - 2**(WOTS_C_CHAIN_BITS * WOTS_C_CHAIN_COUNT - 128), 2)` | The most likely sum for Winternitz hash chain indexes. |
 |`FXMSS_SIGNATURE_SIZE_MIN`| <!-- CONST START FXMSS_SIGNATURE_SIZE_MIN -->530<!-- CONST END FXMSS_SIGNATURE_SIZE_MIN --> | `2 + WOTS_C_CHAINS_SIZE + 16` | The minimum byte size of an FXMSS signature. |
-|`FXMSS_SIGNATURE_SIZE_MAX`| <!-- CONST START FXMSS_SIGNATURE_SIZE_MAX -->4594<!-- CONST END FXMSS_SIGNATURE_SIZE_MAX --> | `2 + WOTS_C_CHAINS_SIZE + 16 * FXMSS_HEIGHT` | The maximum byte size of an FXMSS signature. |
+|`FXMSS_SIGNATURE_SIZE_MAX`| <!-- CONST START FXMSS_SIGNATURE_SIZE_MAX -->4226<!-- CONST END FXMSS_SIGNATURE_SIZE_MAX --> | `2 + WOTS_C_CHAINS_SIZE + 16 * FXMSS_HEIGHT` | The maximum byte size of an FXMSS signature. |
 |`SHRINCS_SF_SIGNATURE_SIZE_MIN`| <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MIN -->548<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MIN --> | `1 + 16 + 1 + FXMSS_SIGNATURE_SIZE_MIN` | The minimum byte size of a stateful SHRINCS signature: an indicator byte, a randomizer, a leaf index, and an FXMSS signature. |
-|`SHRINCS_SF_SIGNATURE_SIZE_MAX`| <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MAX -->4615<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MAX --> | `1 + 16 + ceildiv(FXMSS_INDEX_BITS, 8) + FXMSS_SIGNATURE_SIZE_MAX` | The maximum byte size of a stateful SHRINCS signature. Must stay below `SHRINCS_SL_SIGNATURE_SIZE`, so that the two signature shapes remain distinguishable by length. |
+|`SHRINCS_SF_SIGNATURE_SIZE_MAX`| <!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MAX -->4247<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MAX --> | `1 + 16 + ceildiv(FXMSS_INDEX_BITS, 8) + FXMSS_SIGNATURE_SIZE_MAX` | The maximum byte size of a stateful SHRINCS signature. Must stay below `SHRINCS_SL_SIGNATURE_SIZE`, so that the two signature shapes remain distinguishable by length. |
 
 #### Stateless Constants
 
-The FIPS-205 column gives the name of the parameter in FIPS-205.
-
-| Constant | FIPS-205 | Value | Formula | Description |
-|:-:|:-:|:-:|:-:|:-:|
-| `WOTS_TW_CHAIN_COUNT1` | `len1` | <!-- CONST START WOTS_TW_CHAIN_COUNT1 -->32<!-- CONST END WOTS_TW_CHAIN_COUNT1 --> | `ceildiv(128, WOTS_TW_CHAIN_BITS)` | The number of Winternitz message chains per WOTS key. |
-| `WOTS_TW_CHECKSUM_MAX` | `max_checksum` | <!-- CONST START WOTS_TW_CHECKSUM_MAX -->480<!-- CONST END WOTS_TW_CHECKSUM_MAX --> | `WOTS_TW_CHAIN_COUNT1 * (2**WOTS_TW_CHAIN_BITS - 1)` | The maximum possible sum of Winternitz hash chain indexes. |
-| `WOTS_TW_CHAIN_COUNT2` | `len2` | <!-- CONST START WOTS_TW_CHAIN_COUNT2 -->3<!-- CONST END WOTS_TW_CHAIN_COUNT2 --> | The minimum number of bits needed to represent `WOTS_TW_CHECKSUM_MAX`, divided by `WOTS_TW_CHAIN_BITS`, rounding up, as in SLH-DSA Algorithm 1[^slhdsa]. | The number of Winternitz checksum chains per WOTS key. |
-| `WOTS_TW_CHAIN_COUNT` | `len` | <!-- CONST START WOTS_TW_CHAIN_COUNT -->35<!-- CONST END WOTS_TW_CHAIN_COUNT --> | `WOTS_TW_CHAIN_COUNT1 + WOTS_TW_CHAIN_COUNT2` | The overall number of Winternitz chains per WOTS key. |
-| `WOTS_TW_CHAINS_SIZE` | <sub>(Not named in FIPS-205)</sub> | <!-- CONST START WOTS_TW_CHAINS_SIZE -->560<!-- CONST END WOTS_TW_CHAINS_SIZE --> | `WOTS_TW_CHAIN_COUNT * 16` | The byte size of a full set of concatenated WOTS chain hashes.  |
-| `SPHX_XMSS_SIGNATURE_SIZE` | <sub>(Not named in FIPS-205)</sub> | <!-- CONST START SPHX_XMSS_SIGNATURE_SIZE -->704<!-- CONST END SPHX_XMSS_SIGNATURE_SIZE --> | `WOTS_TW_CHAINS_SIZE + 16 * SPHX_XMSS_HEIGHT` | The byte size of a serialized XMSS signature.  |
-| `HYPERTREE_SIGNATURE_SIZE` | <sub>(Not named in FIPS-205)</sub> | <!-- CONST START HYPERTREE_SIGNATURE_SIZE -->3520<!-- CONST END HYPERTREE_SIGNATURE_SIZE --> | `SPHX_LAYER_COUNT * SPHX_XMSS_SIGNATURE_SIZE` | The byte size of a hypertree signature. |
-| `FORS_DIGEST_SIZE` | <sub>(Not named in FIPS-205)</sub> | <!-- CONST START FORS_DIGEST_SIZE -->17<!-- CONST END FORS_DIGEST_SIZE --> | `ceildiv(SPHX_FORS_COUNT * SPHX_FORS_HEIGHT, 8)` | The byte size of a FORS message digest. Contains enough bits to select a random index for each FORS tree. |
-| `FORS_SIGNATURE_SIZE` | <sub>(Not named in FIPS-205)</sub> | <!-- CONST START FORS_SIGNATURE_SIZE -->2240<!-- CONST END FORS_SIGNATURE_SIZE --> | `16 * SPHX_FORS_COUNT * (SPHX_FORS_HEIGHT + 1)` | The byte size of a FORS signature. |
-| `SPHX_SIGNATURE_SIZE` | <sub>(Not named in FIPS-205)</sub> | <!-- CONST START SPHX_SIGNATURE_SIZE -->5776<!-- CONST END SPHX_SIGNATURE_SIZE --> | `16 + FORS_SIGNATURE_SIZE + HYPERTREE_SIGNATURE_SIZE` | The byte size of an SLH-DSA signature. |
-| `SHRINCS_SL_SIGNATURE_SIZE` | <sub>(Not named in FIPS-205)</sub> | <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE -->5777<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE --> | `1 + SPHX_SIGNATURE_SIZE` | The byte size of a stateless SHRINCS signature. |
-| `SPHX_TREE_INDEX_BITS` | <sub>(Not named in FIPS-205)</sub> | <!-- CONST START SPHX_TREE_INDEX_BITS -->36<!-- CONST END SPHX_TREE_INDEX_BITS --> | `SPHX_XMSS_HEIGHT * (SPHX_LAYER_COUNT - 1)` | The number of bits needed to represent the index of an XMSS tree in the hypertree. |
-| `SPHX_DIGEST_TREE_INDEX_SIZE` | <sub>(Not named in FIPS-205)</sub> | <!-- CONST START SPHX_DIGEST_TREE_INDEX_SIZE -->5<!-- CONST END SPHX_DIGEST_TREE_INDEX_SIZE --> | `ceildiv(SPHX_TREE_INDEX_BITS, 8)` | The byte size of the tree index field extracted from the message digest. |
-| `SPHX_DIGEST_LEAF_INDEX_SIZE` | <sub>(Not named in FIPS-205)</sub> | <!-- CONST START SPHX_DIGEST_LEAF_INDEX_SIZE -->2<!-- CONST END SPHX_DIGEST_LEAF_INDEX_SIZE --> | `ceildiv(SPHX_XMSS_HEIGHT, 8)` | The byte size of the leaf index field extracted from the message digest. |
-| <sub>(Not named in SHRINCS)</sub> | `h` | 45 | `SPHX_LAYER_COUNT * SPHX_XMSS_HEIGHT` | The total height of the SLH-DSA hypertree. |
-| `SPHX_DIGEST_PREFIX_SIZE` | `m` | <!-- CONST START SPHX_DIGEST_PREFIX_SIZE -->24<!-- CONST END SPHX_DIGEST_PREFIX_SIZE --> | `FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE + SPHX_DIGEST_LEAF_INDEX_SIZE` | The byte size of the prefix consumed from the message digest. Each field size is rounded up separately. |
+| Constant | Value | Formula | Description |
+|:-:|:-:|:-:|:-:|
+| `SPHX_LAYER_COUNT` | <!-- CONST START SPHX_LAYER_COUNT -->5<!-- CONST END SPHX_LAYER_COUNT --> | `len(SPHX_LAYER_HEIGHTS)` | Number of XMSS layers in the stateless hypertree. |
+| `SPHX_TOTAL_HEIGHT` | <!-- CONST START SPHX_TOTAL_HEIGHT -->44<!-- CONST END SPHX_TOTAL_HEIGHT --> | `sum(SPHX_LAYER_HEIGHTS)` | Total height of the stateless hypertree. |
+| `SPHX_BOTTOM_XMSS_HEIGHT` | <!-- CONST START SPHX_BOTTOM_XMSS_HEIGHT -->9<!-- CONST END SPHX_BOTTOM_XMSS_HEIGHT --> | `SPHX_LAYER_HEIGHTS[0]` | Height of the bottom-layer XMSS trees (`layer = 0`). |
+| `SPHX_TOP_XMSS_HEIGHT` | <!-- CONST START SPHX_TOP_XMSS_HEIGHT -->8<!-- CONST END SPHX_TOP_XMSS_HEIGHT --> | `SPHX_LAYER_HEIGHTS[-1]` | Height of the top-layer XMSS root tree (`layer = SPHX_LAYER_COUNT - 1`). |
+| `SL_WOTS_C_CHAINS_SIZE` | <!-- CONST START SL_WOTS_C_CHAINS_SIZE -->400<!-- CONST END SL_WOTS_C_CHAINS_SIZE --> | `SL_WOTS_C_CHAIN_COUNT * 16` | Byte size of concatenated stateless WOTS+C chain hashes. |
+| `SL_WOTS_C_CONSTANT_SUM` | <!-- CONST START SL_WOTS_C_CONSTANT_SUM -->500<!-- CONST END SL_WOTS_C_CONSTANT_SUM --> | `SL_WOTS_C_CHAIN_COUNT * (2**SL_WOTS_C_CHAIN_BITS - 1) - SL_WOTS_C_VERIFY_SUM` | Signing digit sum enforced by stateless WOTS+C. |
+| `SL_WOTS_C_SIGNATURE_SIZE` | <!-- CONST START SL_WOTS_C_SIGNATURE_SIZE -->403<!-- CONST END SL_WOTS_C_SIGNATURE_SIZE --> | `SL_WOTS_C_COUNTER_SIZE + SL_WOTS_C_CHAINS_SIZE` | Byte size of one stateless WOTS+C signature. |
+| `SPHX_XMSS_SIGNATURE_SIZE_MIN` | <!-- CONST START SPHX_XMSS_SIGNATURE_SIZE_MIN -->531<!-- CONST END SPHX_XMSS_SIGNATURE_SIZE_MIN --> | `SL_WOTS_C_SIGNATURE_SIZE + 16 * min(SPHX_LAYER_HEIGHTS)` | Minimum byte size of one hypertree layer XMSS signature (top layer). |
+| `SPHX_XMSS_SIGNATURE_SIZE_MAX` | <!-- CONST START SPHX_XMSS_SIGNATURE_SIZE_MAX -->547<!-- CONST END SPHX_XMSS_SIGNATURE_SIZE_MAX --> | `SL_WOTS_C_SIGNATURE_SIZE + 16 * max(SPHX_LAYER_HEIGHTS)` | Maximum byte size of one hypertree layer XMSS signature (layers `0..3`). |
+| `HYPERTREE_SIGNATURE_SIZE` | <!-- CONST START HYPERTREE_SIGNATURE_SIZE -->2719<!-- CONST END HYPERTREE_SIGNATURE_SIZE --> | `sum(SL_WOTS_C_SIGNATURE_SIZE + 16 * h for h in SPHX_LAYER_HEIGHTS)` | Byte size of the asymmetric 5-layer hypertree signature. |
+| `WL_FORS_CHECKSUM_MAX` | <!-- CONST START WL_FORS_CHECKSUM_MAX -->62<!-- CONST END WL_FORS_CHECKSUM_MAX --> | `WL_FORS_DIGITS * (2**WL_FORS_CHAIN_BITS - 1)` | Maximum length of each WL-FORS leaf unary checksum chain. |
+| `WL_FORS_CHAIN_STOPS` | <!-- CONST START WL_FORS_CHAIN_STOPS -->(31, 31, 62)<!-- CONST END WL_FORS_CHAIN_STOPS --> | `(2**WL_FORS_CHAIN_BITS - 1,) * WL_FORS_DIGITS + (WL_FORS_CHECKSUM_MAX,)` | Maximum chain index for each chain position in a WL-FORS leaf (digit chains followed by the unary checksum chain). |
+| `WL_FORS_LEAF_CHAINS` | <!-- CONST START WL_FORS_LEAF_CHAINS -->3<!-- CONST END WL_FORS_LEAF_CHAINS --> | `WL_FORS_DIGITS + 1` | Total hash chains per WL-FORS leaf (digit chains plus unary checksum chain). |
+| `WL_FORS_LEAF_CHAINS_SIZE` | <!-- CONST START WL_FORS_LEAF_CHAINS_SIZE -->48<!-- CONST END WL_FORS_LEAF_CHAINS_SIZE --> | `WL_FORS_LEAF_CHAINS * 16` | Byte size of the concatenated chain tips compressed by `T_wlfors_leaf`. |
+| `WL_FORS_TREE_BITS` | <!-- CONST START WL_FORS_TREE_BITS -->19<!-- CONST END WL_FORS_TREE_BITS --> | `WL_FORS_HEIGHT + WL_FORS_DIGITS * WL_FORS_CHAIN_BITS` | Digest bits consumed per WL-FORS tree (`9` leaf-index bits + `10` digit bits). |
+| `WL_FORS_DIGEST_SIZE` | <!-- CONST START WL_FORS_DIGEST_SIZE -->19<!-- CONST END WL_FORS_DIGEST_SIZE --> | `ceildiv(WL_FORS_COUNT * WL_FORS_TREE_BITS, 8)` | Byte size of the WL-FORS digest (`8 * 19 = 152` bits). |
+| `WL_FORS_SIGNATURE_SIZE` | <!-- CONST START WL_FORS_SIGNATURE_SIZE -->1536<!-- CONST END WL_FORS_SIGNATURE_SIZE --> | `16 * WL_FORS_COUNT * (WL_FORS_LEAF_CHAINS + WL_FORS_HEIGHT)` | Byte size of a WL-FORS signature. |
+| `SPHX_SIGNATURE_SIZE` | <!-- CONST START SPHX_SIGNATURE_SIZE -->4271<!-- CONST END SPHX_SIGNATURE_SIZE --> | `16 + WL_FORS_SIGNATURE_SIZE + HYPERTREE_SIGNATURE_SIZE` | Byte size of the stateless signature payload. |
+| `SHRINCS_SL_SIGNATURE_SIZE` | <!-- CONST START SHRINCS_SL_SIGNATURE_SIZE -->4272<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE --> | `1 + SPHX_SIGNATURE_SIZE` | Byte size of a stateless SHRINCS signature. |
+| `SPHX_TREE_INDEX_BITS` | <!-- CONST START SPHX_TREE_INDEX_BITS -->35<!-- CONST END SPHX_TREE_INDEX_BITS --> | `SPHX_TOTAL_HEIGHT - SPHX_BOTTOM_XMSS_HEIGHT` | Bit width of the bottom-layer XMSS tree index. |
+| `SPHX_DIGEST_TREE_INDEX_SIZE` | <!-- CONST START SPHX_DIGEST_TREE_INDEX_SIZE -->5<!-- CONST END SPHX_DIGEST_TREE_INDEX_SIZE --> | `ceildiv(SPHX_TREE_INDEX_BITS, 8)` | Byte size of the tree index field extracted from the message digest. |
+| `SPHX_DIGEST_LEAF_INDEX_SIZE` | <!-- CONST START SPHX_DIGEST_LEAF_INDEX_SIZE -->2<!-- CONST END SPHX_DIGEST_LEAF_INDEX_SIZE --> | `ceildiv(SPHX_BOTTOM_XMSS_HEIGHT, 8)` | Byte size of the leaf index field extracted from the message digest. |
+| `SPHX_DIGEST_PREFIX_SIZE` | <!-- CONST START SPHX_DIGEST_PREFIX_SIZE -->26<!-- CONST END SPHX_DIGEST_PREFIX_SIZE --> | `WL_FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE + SPHX_DIGEST_LEAF_INDEX_SIZE` | Total bytes consumed from the 32-byte `H_msg_sl` output. |
 
 
 ### Key Generation Inputs
@@ -658,9 +650,9 @@ def base_2b(x: bytes, b: int, out_len: int) -> list[int]:
 ### Building Blocks
 
 SHRINCS is a high-level construction built out of many smaller sub-schemes.
-To fully specify SHRINCS we start by defining the lowest level building blocks - addresses and the _hash functions_ and _pseudorandom functions_ (PRFs) - followed by the one-time signature schemes WOTS-TW and WOTS+C.
-We then move on to XMSS, hypertree signing, FXMSS, and the few-time signature scheme FORS.
-Finally we define SLH-DSA, which together with FXMSS forms SHRINCS.
+To fully specify SHRINCS we start by defining the lowest level building blocks - addresses and the _hash functions_ and _pseudorandom functions_ (PRFs) - followed by the stateless and stateful WOTS+C one-time signature schemes.
+We then move on to XMSS, asymmetric hypertree signing, FXMSS, and the Winternitz-Leaf FORS (`WL-FORS`) few-time signature scheme.
+Finally we combine the stateless (`WL-FORS` + `WOTS+C` hypertree) and stateful (`FXMSS`) components into SHRINCS.
 
 ```
      ADRS
@@ -670,11 +662,11 @@ Finally we define SLH-DSA, which together with FXMSS forms SHRINCS.
         /         \
        /         /   \
       /         /      \
-   WOTS+C   WOTS-TW   FORS
+  SF WOTS+C  SL WOTS+C  WL-FORS
     /           \      /
    /             \    /
- FXMSS           SLH-DSA
-    \        (contains XMSS)
+ FXMSS         Stateless
+    \        (XMSS Hypertree)
      \           /
       \         /
        \       /
@@ -715,18 +707,21 @@ This location is called an _address_ and we encode it into a 22-byte array, ofte
 
 | `ADRS` Type | Value | Purpose | Signing Path |
 |:-:|:-:|:-:|:-:|
-| `SL_WOTS_TW_HASH` | 0 | Used when iterating WOTS-TW hash chains. | Stateless |
-| `SL_WOTS_TW_PK`  | 1 | Used when compressing WOTS-TW public keys. | Stateless |
-| `SL_XMSS_TREE` | 2 | Used when combining merkle nodes in the SLH-DSA hypertree. | Stateless |
-| `SL_FORS_TREE` | 3 | Used when combining merkle nodes in FORS trees. | Stateless |
-| `SL_FORS_ROOTS` | 4 | Used when compressing FORS merkle roots together. | Stateless |
-| `SL_WOTS_TW_PRF` | 5 | Used when generating WOTS-TW secret preimages. | Stateless |
-| `SL_FORS_PRF` | 6 | Used when generating FORS secret preimages. | Stateless |
-| `SF_WOTS_C_HASH` | 16 | Used when iterating WOTS+C hash chains. | Stateful |
-| `SF_WOTS_C_PK`  | 17 | Used when compressing WOTS+C public keys. | Stateful |
+| `SL_WOTS_C_HASH` | 0 | Used when iterating stateless WOTS+C hash chains. | Stateless |
+| `SL_WOTS_C_PK` | 1 | Used when compressing stateless WOTS+C public keys. | Stateless |
+| `SL_XMSS_TREE` | 2 | Used when combining Merkle nodes in the stateless hypertree. | Stateless |
+| `SL_WLFORS_TREE` | 3 | Used when combining Merkle nodes in WL-FORS trees. | Stateless |
+| `SL_WLFORS_ROOTS` | 4 | Used when compressing WL-FORS Merkle roots together. | Stateless |
+| `SL_WOTS_C_PRF` | 5 | Used when generating stateless WOTS+C secret preimages. | Stateless |
+| `SL_WLFORS_PRF` | 6 | Used when generating WL-FORS secret chain starts. | Stateless |
+| `SL_WOTS_C_GRIND` | 7 | Used when grinding stateless WOTS+C subtree-root digests. | Stateless |
+| `SL_WLFORS_CHAIN` | 8 | Used when iterating WL-FORS leaf digit and checksum chains. | Stateless |
+| `SL_WLFORS_LEAF` | 9 | Used when compressing WL-FORS leaf chain tips into a leaf hash. | Stateless |
+| `SF_WOTS_C_HASH` | 16 | Used when iterating stateful WOTS+C hash chains. | Stateful |
+| `SF_WOTS_C_PK` | 17 | Used when compressing stateful WOTS+C public keys. | Stateful |
 | `SF_FXMSS_TREE` | 18 | Used when combining merkle nodes in the stateful FXMSS tree. | Stateful |
-| `SF_WOTS_C_PRF` | 21 | Used when generating WOTS+C secret preimages. | Stateful |
-| `SF_WOTS_C_GRIND` | 22 | Used when grinding WOTS+C message digests. | Stateful |
+| `SF_WOTS_C_PRF` | 21 | Used when generating stateful WOTS+C secret preimages. | Stateful |
+| `SF_WOTS_C_GRIND` | 22 | Used when grinding stateful WOTS+C message digests. | Stateful |
 
 
 #### ADRS Payloads
@@ -736,13 +731,16 @@ The following table describes how they are used under each ADRS type flag.
 
 | Stateless `ADRS` Type | Payload Format | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Stateful `ADRS` Type | Payload Format |
 |:-:|-|:-:|:-:|-|
-| `SL_WOTS_TW_HASH` | 4 bytes: key pair index <br> 4 bytes: chain index <br> 4 bytes: hash index | | `SF_WOTS_C_HASH` | 4 bytes: zero padding <br> 4 bytes: chain index <br> 4 bytes: hash index |
-| `SL_WOTS_TW_PK` | 4 bytes: key pair index <br> 8 bytes: zero padding | | `SF_WOTS_C_PK` | 12 bytes: zero padding |
+| `SL_WOTS_C_HASH` | 4 bytes: key pair index <br> 4 bytes: chain index <br> 4 bytes: hash index | | `SF_WOTS_C_HASH` | 4 bytes: zero padding <br> 4 bytes: chain index <br> 4 bytes: hash index |
+| `SL_WOTS_C_PK` | 4 bytes: key pair index <br> 8 bytes: zero padding | | `SF_WOTS_C_PK` | 12 bytes: zero padding |
 | `SL_XMSS_TREE` | 4 bytes: zero padding <br> 4 bytes: tree height <br> 4 bytes: tree index | | `SF_FXMSS_TREE` | 12 bytes: zero padding |
-| `SL_FORS_TREE` | 4 bytes: key pair index <br> 4 bytes: tree height <br> 4 bytes: tree index | | `SF_WOTS_C_PRF` | 2 bytes: tree structure <br> 2 bytes: zero padding <br> 4 bytes: chain index <br> 4 bytes: zero padding |
-| `SL_FORS_ROOTS` | 4 bytes: key pair index <br> 8 bytes: zero padding | | `SF_WOTS_C_GRIND` | 12 bytes: zero padding |
-| `SL_WOTS_TW_PRF` | 4 bytes: key pair index <br> 4 bytes: chain index <br> 4 bytes: zero padding | | | |
-| `SL_FORS_PRF` | 4 bytes: key pair index <br> 4 bytes: zero padding <br> 4 bytes: tree index | | | |
+| `SL_WLFORS_TREE` | 4 bytes: key pair index <br> 4 bytes: tree height <br> 4 bytes: tree index | | `SF_WOTS_C_PRF` | 2 bytes: tree structure <br> 2 bytes: zero padding <br> 4 bytes: chain index <br> 4 bytes: zero padding |
+| `SL_WLFORS_ROOTS` | 4 bytes: key pair index <br> 8 bytes: zero padding | | `SF_WOTS_C_GRIND` | 12 bytes: zero padding |
+| `SL_WOTS_C_PRF` | 4 bytes: key pair index <br> 4 bytes: chain index <br> 4 bytes: zero padding | | | |
+| `SL_WLFORS_PRF` | 4 bytes: key pair index <br> 4 bytes: forest-wide leaf index <br> 4 bytes: chain index (`UInt8` zero-padded) | | | |
+| `SL_WOTS_C_GRIND` | 4 bytes: key pair index <br> 8 bytes: zero padding | | | |
+| `SL_WLFORS_CHAIN` | 4 bytes: key pair index <br> 4 bytes: `(leaf_index << 8) + chain_index` <br> 4 bytes: hash index | | | |
+| `SL_WLFORS_LEAF` | 4 bytes: key pair index <br> 4 bytes: forest-wide leaf index <br> 4 bytes: zero padding | | | |
 
 The implementation below represents each address type as an immutable record which exposes only its meaningful fields.
 Serializing a record produces the 22-byte format above, with every unused payload word set to zero.
@@ -780,26 +778,32 @@ class Address:
             + to_bytes(word3, 4))
 
 @dataclass(frozen=True)
-class WotsTwHash(Address):
+class SlWotsCHash(Address):
   keypair_index: UInt32
   chain_index: UInt32
   hash_index: UInt32
   def serialize(self) -> Bytes[22]:
-    return self.pack(SL_WOTS_TW_HASH,
+    return self.pack(SL_WOTS_C_HASH,
                      word1=self.keypair_index, word2=self.chain_index, word3=self.hash_index)
 
 @dataclass(frozen=True)
-class WotsTwPrf(Address):
+class SlWotsCPrf(Address):
   keypair_index: UInt32
   chain_index: UInt32
   def serialize(self) -> Bytes[22]:
-    return self.pack(SL_WOTS_TW_PRF, word1=self.keypair_index, word2=self.chain_index)
+    return self.pack(SL_WOTS_C_PRF, word1=self.keypair_index, word2=self.chain_index)
 
 @dataclass(frozen=True)
-class WotsTwPk(Address):
+class SlWotsCPk(Address):
   keypair_index: UInt32
   def serialize(self) -> Bytes[22]:
-    return self.pack(SL_WOTS_TW_PK, word1=self.keypair_index)
+    return self.pack(SL_WOTS_C_PK, word1=self.keypair_index)
+
+@dataclass(frozen=True)
+class SlWotsCGrind(Address):
+  keypair_index: UInt32
+  def serialize(self) -> Bytes[22]:
+    return self.pack(SL_WOTS_C_GRIND, word1=self.keypair_index)
 
 @dataclass(frozen=True)
 class XmssTree(Address):
@@ -809,26 +813,55 @@ class XmssTree(Address):
     return self.pack(SL_XMSS_TREE, word2=self.tree_height, word3=self.tree_index)
 
 @dataclass(frozen=True)
-class ForsTree(Address):
+class WlForsChain(Address):
+  keypair_index: UInt32
+  leaf_index: UInt32
+  chain_index: UInt8
+  hash_index: UInt32
+  def serialize(self) -> Bytes[22]:
+    # Pack 24-bit leaf_index and 8-bit chain_index into word2 so all four fields fit in 12 bytes.
+    assert self.leaf_index < 2**24
+    return self.pack(
+      SL_WLFORS_CHAIN,
+      word1=self.keypair_index,
+      word2=(self.leaf_index << 8) + self.chain_index,
+      word3=self.hash_index,
+    )
+
+@dataclass(frozen=True)
+class WlForsLeaf(Address):
+  keypair_index: UInt32
+  leaf_index: UInt32
+  def serialize(self) -> Bytes[22]:
+    return self.pack(SL_WLFORS_LEAF, word1=self.keypair_index, word2=self.leaf_index)
+
+@dataclass(frozen=True)
+class WlForsTree(Address):
   keypair_index: UInt32
   tree_height: UInt32
   tree_index: UInt32
   def serialize(self) -> Bytes[22]:
-    return self.pack(SL_FORS_TREE,
+    return self.pack(SL_WLFORS_TREE,
                      word1=self.keypair_index, word2=self.tree_height, word3=self.tree_index)
 
 @dataclass(frozen=True)
-class ForsRoots(Address):
+class WlForsRoots(Address):
   keypair_index: UInt32
   def serialize(self) -> Bytes[22]:
-    return self.pack(SL_FORS_ROOTS, word1=self.keypair_index)
+    return self.pack(SL_WLFORS_ROOTS, word1=self.keypair_index)
 
 @dataclass(frozen=True)
-class ForsPrf(Address):
+class WlForsPrf(Address):
   keypair_index: UInt32
-  tree_index: UInt32
+  leaf_index: UInt32
+  chain_index: UInt8
   def serialize(self) -> Bytes[22]:
-    return self.pack(SL_FORS_PRF, word1=self.keypair_index, word3=self.tree_index)
+    return self.pack(
+      SL_WLFORS_PRF,
+      word1=self.keypair_index,
+      word2=self.leaf_index,
+      word3=self.chain_index,
+    )
 
 @dataclass(frozen=True)
 class WotsCHash(Address):
@@ -914,20 +947,20 @@ Concretely, each invocation is parameterized by a public parameter, `pk_seed`, a
 ##### `T_sl(...)`
 
 <!-- DOC START T_sl -->
-The `T_sl` tweaked hash function. Compresses `WOTS_TW_CHAIN_COUNT` Winternitz chain tips into a
-single 16-byte hash.
+The `T_sl` tweaked hash function. Compresses `SL_WOTS_C_CHAIN_COUNT` stateless WOTS+C chain tips
+into a single 16-byte hash.
 
 - Inputs:
   - `pk_seed`: a 16-byte public seed.
-  - `ADRS`: a `WotsTwPk` address.
-  - `M_l`: a `WOTS_TW_CHAINS_SIZE`-byte concatenation of chain tips.
+  - `ADRS`: a `SlWotsCPk` address.
+  - `M_l`: a `SL_WOTS_C_CHAINS_SIZE`-byte concatenation of chain tips.
 - Output:
   - a 16-byte hash.
 
 This function is only used in the stateless path, and by both the signer and the verifier.
 
 ```py
-def T_sl(pk_seed: Bytes[16], ADRS: WotsTwPk, M_l: Bytes[WOTS_TW_CHAINS_SIZE]) -> Bytes[16]:
+def T_sl(pk_seed: Bytes[16], ADRS: SlWotsCPk, M_l: Bytes[SL_WOTS_C_CHAINS_SIZE]) -> Bytes[16]:
   return sha256(pk_seed + zeros(48) + ADRS.serialize() + M_l)[:16]
 ```
 <!-- DOC END T_sl -->
@@ -955,23 +988,48 @@ def T_sf(pk_seed: Bytes[16], ADRS: WotsCPk, M_l: Bytes[WOTS_C_CHAINS_SIZE]) -> B
 <!-- DOC END T_sf -->
 
 
-##### `T_k(...)`
+##### `T_wlfors_leaf(...)`
 
-<!-- DOC START T_k -->
-The `T_k` tweaked hash function. Compresses `SPHX_FORS_COUNT` FORS tree roots into a single
-16-byte hash.
+<!-- DOC START T_wlfors_leaf -->
+The `T_wlfors_leaf` tweaked hash function. Compresses `WL_FORS_LEAF_CHAINS` Winternitz leaf chain
+tips (`WL_FORS_DIGITS` digit chains plus one unary checksum chain) into a 16-byte WL-FORS leaf
+hash.
 
 - Inputs:
   - `pk_seed`: a 16-byte public seed.
-  - `ADRS`: a `ForsRoots` address.
-  - `M_k`: a `SPHX_FORS_COUNT * 16`-byte concatenation of FORS tree roots.
+  - `ADRS`: a `WlForsLeaf` address.
+  - `M_leaf`: a `WL_FORS_LEAF_CHAINS_SIZE`-byte concatenation of leaf chain tips.
 - Output:
   - a 16-byte hash.
 
 This function is only used in the stateless path, and by both the signer and the verifier.
 
 ```py
-def T_k(pk_seed: Bytes[16], ADRS: ForsRoots, M_k: Bytes[SPHX_FORS_COUNT * 16]) -> Bytes[16]:
+def T_wlfors_leaf(
+    pk_seed: Bytes[16], ADRS: WlForsLeaf, M_leaf: Bytes[WL_FORS_LEAF_CHAINS_SIZE]
+) -> Bytes[16]:
+  return sha256(pk_seed + zeros(48) + ADRS.serialize() + M_leaf)[:16]
+```
+<!-- DOC END T_wlfors_leaf -->
+
+
+##### `T_k(...)`
+
+<!-- DOC START T_k -->
+The `T_k` tweaked hash function. Compresses `WL_FORS_COUNT` WL-FORS tree roots into a single
+16-byte hash.
+
+- Inputs:
+  - `pk_seed`: a 16-byte public seed.
+  - `ADRS`: a `WlForsRoots` address.
+  - `M_k`: a `WL_FORS_COUNT * 16`-byte concatenation of WL-FORS tree roots.
+- Output:
+  - a 16-byte hash.
+
+This function is only used in the stateless path, and by both the signer and the verifier.
+
+```py
+def T_k(pk_seed: Bytes[16], ADRS: WlForsRoots, M_k: Bytes[WL_FORS_COUNT * 16]) -> Bytes[16]:
   return sha256(pk_seed + zeros(48) + ADRS.serialize() + M_k)[:16]
 ```
 <!-- DOC END T_k -->
@@ -981,11 +1039,11 @@ def T_k(pk_seed: Bytes[16], ADRS: ForsRoots, M_k: Bytes[SPHX_FORS_COUNT * 16]) -
 
 <!-- DOC START F -->
 The `F` tweaked hash function. Hashes a single 16-byte input, to generate and iterate Winternitz
-hash chains and to hash FORS leaves.
+hash chains in WOTS+C and WL-FORS leaves.
 
 - Inputs:
   - `pk_seed`: a 16-byte public seed.
-  - `ADRS`: a `WotsTwHash`, `WotsCHash` or `ForsTree` address.
+  - `ADRS`: a `SlWotsCHash`, `WotsCHash` or `WlForsChain` address.
   - `M_1`: a 16-byte hash.
 - Output:
   - a 16-byte hash.
@@ -993,7 +1051,7 @@ hash chains and to hash FORS leaves.
 This function is used in both stateful and stateless paths, and by both the signer and the verifier.
 
 ```py
-def F(pk_seed: Bytes[16], ADRS: Union[WotsTwHash, WotsCHash, ForsTree], M_1: Bytes[16]) -> Bytes[16]:
+def F(pk_seed: Bytes[16], ADRS: Union[SlWotsCHash, WotsCHash, WlForsChain], M_1: Bytes[16]) -> Bytes[16]:
   return sha256(pk_seed + zeros(48) + ADRS.serialize() + M_1)[:16]
 ```
 <!-- DOC END F -->
@@ -1003,11 +1061,11 @@ def F(pk_seed: Bytes[16], ADRS: Union[WotsTwHash, WotsCHash, ForsTree], M_1: Byt
 
 <!-- DOC START H -->
 The `H` tweaked hash function. Combines a pair of 16-byte Merkle child nodes into their 16-byte
-parent, building the Merkle trees in XMSS and FORS.
+parent, building the Merkle trees in XMSS, FXMSS and WL-FORS.
 
 - Inputs:
   - `pk_seed`: a 16-byte public seed.
-  - `ADRS`: an `XmssTree`, `FxmssTree` or `ForsTree` address.
+  - `ADRS`: an `XmssTree`, `FxmssTree` or `WlForsTree` address.
   - `M_2`: a 32-byte concatenation of two child node hashes.
 - Output:
   - a 16-byte hash.
@@ -1015,7 +1073,7 @@ parent, building the Merkle trees in XMSS and FORS.
 This function is used in both stateful and stateless paths, and by both the signer and the verifier.
 
 ```py
-def H(pk_seed: Bytes[16], ADRS: Union[XmssTree, FxmssTree, ForsTree], M_2: Bytes[32]) -> Bytes[16]:
+def H(pk_seed: Bytes[16], ADRS: Union[XmssTree, FxmssTree, WlForsTree], M_2: Bytes[32]) -> Bytes[16]:
   return sha256(pk_seed + zeros(48) + ADRS.serialize() + M_2)[:16]
 ```
 <!-- DOC END H -->
@@ -1025,7 +1083,7 @@ def H(pk_seed: Bytes[16], ADRS: Union[XmssTree, FxmssTree, ForsTree], M_2: Bytes
 
 <!-- DOC START H_grind -->
 The `H_grind` tweaked hash function. Hashes a 32-byte `digest` and a grinding `counter` to produce
-a candidate for WOTS+C.
+a candidate for stateful WOTS+C.
 
 - Inputs:
   - `pk_seed`: a 16-byte public seed.
@@ -1048,6 +1106,36 @@ The extra 8 bytes of padding before the counter ensures the counter lines up wit
 Notice we only use the first 10 bytes of `ADRS`.
 This ensures the entire hash input fits inside a single SHA-256 compression call, given the cached `pk_seed` input.
 The remaining 12 bytes are always zero padding.
+
+
+##### `H_grind_sl(...)`
+
+<!-- DOC START H_grind_sl -->
+The `H_grind_sl` tweaked hash function. Hashes a 16-byte hypertree node `digest` and a
+`SL_WOTS_C_COUNTER_SIZE`-byte grinding `counter` in a single post-midstate SHA-256 block
+to produce a candidate for stateless hypertree WOTS+C.
+
+- Inputs:
+  - `pk_seed`: a 16-byte public seed.
+  - `ADRS`: a `SlWotsCGrind` address.
+  - `digest`: a 16-byte subtree root digest.
+  - `counter`: an unsigned integer below `2**(8 * SL_WOTS_C_COUNTER_SIZE)`.
+- Output:
+  - a 16-byte hash.
+
+This function is only used in the stateless path, and by both the signer and the verifier.
+
+```py
+def H_grind_sl(
+    pk_seed: Bytes[16], ADRS: SlWotsCGrind, digest: Bytes[16], counter: UInt32
+) -> Bytes[16]:
+  assert counter < 2**(8 * SL_WOTS_C_COUNTER_SIZE)
+
+  return sha256(
+    pk_seed + zeros(48) + ADRS.serialize() + digest + to_bytes(counter, SL_WOTS_C_COUNTER_SIZE)
+  )[:16]
+```
+<!-- DOC END H_grind_sl -->
 
 
 #### Pseudorandom Functions
@@ -1086,7 +1174,7 @@ and key generation.
 - Inputs:
   - `pk_seed`: a 16-byte public seed.
   - `sk_seed`: a 16-byte secret.
-  - `ADRS`: a `WotsTwPrf`, `WotsCPrf` or `ForsPrf` address.
+  - `ADRS`: a `SlWotsCPrf`, `WotsCPrf` or `WlForsPrf` address.
 - Output:
   - a 16-byte hash.
 
@@ -1094,7 +1182,7 @@ This function is used in both stateful and stateless paths, but only by the sign
 
 ```py
 def PRF(
-    pk_seed: Bytes[16], sk_seed: Bytes[16], ADRS: Union[WotsTwPrf, WotsCPrf, ForsPrf]
+    pk_seed: Bytes[16], sk_seed: Bytes[16], ADRS: Union[SlWotsCPrf, WotsCPrf, WlForsPrf]
 ) -> Bytes[16]:
   return sha256(pk_seed + zeros(48) + ADRS.serialize() + sk_seed)[:16]
 ```
@@ -1204,7 +1292,7 @@ def H_msg_sl(
 <!-- DOC END H_msg_sl -->
 
 The outer hash computes the first 32-byte MGF1-SHA-256 block.
-`slh_dsa_digest_message` consumes its first `m = 24` bytes, which match the FIPS-205 definition for this parameter set.[^slhdsa][^mgf1]
+`slh_dsa_digest_message` consumes its first `SPHX_DIGEST_PREFIX_SIZE` = <!-- CONST START SPHX_DIGEST_PREFIX_SIZE -->26<!-- CONST END SPHX_DIGEST_PREFIX_SIZE --> bytes.[^mgf1]
 
 
 ##### `H_msg_sf(...)`
@@ -1273,15 +1361,12 @@ A _one-time signature_ (OTS) scheme restricts signers to creating at most one si
 If this assumption is broken by publishing distinct signatures, then adversaries will be capable of forging new ones.
 While limited in their practical utility, hash-based OTS schemes are a crucial building block to construct more advanced hash-based signature schemes.
 
-The following two sections describe a pair of related one-time signature schemes: WOTS-TW and WOTS+C.
+Both paths of SHRINCS instantiate the constant-sum WOTS+C[^sphincs+c] variant of the _Winternitz one-time signature scheme_ (WOTS)[^merkle], parameterized separately for each path:
 
-- WOTS+C is used for the stateful signing path.
-- WOTS-TW is used for the stateless signing path.
+- Stateful WOTS+C (`32` chains of `4` bits, 2-byte counter, constant sum `240`) signs message digests on the stateful FXMSS path.
+- Stateless WOTS+C (`<!-- CONST START SL_WOTS_C_CHAIN_COUNT -->25<!-- CONST END SL_WOTS_C_CHAIN_COUNT -->` chains of `<!-- CONST START SL_WOTS_C_CHAIN_BITS -->5<!-- CONST END SL_WOTS_C_CHAIN_BITS -->` bits, `<!-- CONST START SL_WOTS_C_ZERO_BITS -->3<!-- CONST END SL_WOTS_C_ZERO_BITS -->` leading zero bits, `<!-- CONST START SL_WOTS_C_COUNTER_SIZE -->3<!-- CONST END SL_WOTS_C_COUNTER_SIZE -->`-byte counter, constant signing sum `<!-- CONST START SL_WOTS_C_CONSTANT_SUM -->500<!-- CONST END SL_WOTS_C_CONSTANT_SUM -->`) certifies subtree roots inside the stateless hypertree.
 
-Both WOTS-TW and WOTS+C are variants of the original _Winternitz one-time signature scheme_ (WOTS),[^merkle] but each has a distinct performance profile and features.
-WOTS-TW is standardized in SLH-DSA[^slhdsa], which calls it WOTS+, and so we use it to preserve compatibility.
-WOTS+C produces shorter signatures with faster and constant-work verification, but is not compatible with SLH-DSA and so we only use it on the stateful path where compatibility is not a concern.
-WOTS+C can also technically fail when signing, a rare edge case which parameters must be carefully engineered to avoid.
+WOTS+C eliminates checksum chains and provides constant-work verification, at the cost of a rare grinding-exhaustion edge case engineered to occur with negligible probability.
 See [On Signing Fallibility](#on-signing-fallibility).
 
 
@@ -1304,7 +1389,7 @@ If the signer revealed the correct nodes, then the verifier will have recomputed
 <sup>This diagram illustrates a simplified example of WOTS, using 4 hash chains of length 4 to sign an 8-bit message.</sup>
 
 As written, this would be insecure: Adversaries could forge signatures by finding a message which maps to a higher set of indexes.
-WOTS-TW uses additional checksum hash chains. WOTS+C instead prefixes the signature with a two-byte counter that maps the message to indexes that sum to a specific constant.
+WOTS+C prevents this by prefixing the signature with a grinding counter (2 bytes on the stateful path, 3 bytes on the stateless path) that maps the message digest to indexes summing to a fixed constant.
 
 
 ### WOTS Algorithm
@@ -1313,34 +1398,31 @@ Both WOTS schemes iterate their hash chains the same way, differing only in the 
 Each scheme therefore has its own chaining function, which sets that type itself rather than leaving it to every caller.
 
 
-#### `wots_tw_chain_iter(...)`
+#### `sl_wots_c_chain_iter(...)`
 
-<!-- DOC START wots_tw_chain_iter -->
-The WOTS-TW hash chain iteration function. Iterates the hash chain from index `start` to `stop`,
-returning the node at index `stop`. Each step is tweaked by the address of the
-chain, with the hash index set to that step. Algorithm 5 takes a start index `i` and a number
-of steps `s` instead: `start` is `i` and `stop` is `i + s`.
+<!-- DOC START sl_wots_c_chain_iter -->
+The stateless WOTS+C hash chain iteration function. Iterates the hash chain from index `start`
+to `stop`, returning the node at index `stop`. Each step is tweaked by the address of the chain,
+with the hash index set to that step.
 
 - Inputs:
   - `node`: a 16-byte hash.
   - `start`: a 32-bit unsigned integer, the index of `node` in its hash chain, less than
-    `2**WOTS_TW_CHAIN_BITS`.
+    `2**SL_WOTS_C_CHAIN_BITS`.
   - `stop`: a 32-bit unsigned integer, the final chain index, at least `start` and at most
-    `2**WOTS_TW_CHAIN_BITS - 1`.
+    `2**SL_WOTS_C_CHAIN_BITS - 1`.
   - `pk_seed`: a 16-byte public seed.
   - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
   - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
-  - `keypair_index`: a 32-bit unsigned integer, the index of the WOTS-TW keypair.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the stateless WOTS+C keypair.
   - `chain_index`: a 32-bit unsigned integer, the index of the chain within the keypair.
 - Output:
   - a 16-byte hash at index `stop`.
 
 This function is only used in the stateless path, and by both the signer and the verifier.
 
-Corresponds to SLH-DSA Algorithm 5[^slhdsa].
-
 ```py
-def wots_tw_chain_iter(
+def sl_wots_c_chain_iter(
     node: Bytes[16],
     start: UInt32,
     stop: UInt32,
@@ -1350,13 +1432,13 @@ def wots_tw_chain_iter(
     keypair_index: UInt32,
     chain_index: UInt32,
 ) -> Bytes[16]:
-  assert start <= stop < 2**WOTS_TW_CHAIN_BITS
+  assert start <= stop < 2**SL_WOTS_C_CHAIN_BITS
 
   for j in range(start, stop):
-    node = F(pk_seed, WotsTwHash(layer, tree_address, keypair_index, chain_index, j), node)
+    node = F(pk_seed, SlWotsCHash(layer, tree_address, keypair_index, chain_index, j), node)
   return node
 ```
-<!-- DOC END wots_tw_chain_iter -->
+<!-- DOC END sl_wots_c_chain_iter -->
 
 
 #### `wots_c_chain_iter(...)`
@@ -1400,237 +1482,229 @@ def wots_c_chain_iter(
 <!-- DOC END wots_c_chain_iter -->
 
 
-### WOTS-TW
+### Stateless WOTS+C (Hypertree OTS)
 
-WOTS-TW is the classic variant of Winternitz one-time signatures[^merkle] which uses a checksum to prevent forgeries.
-In WOTS-TW, a 128-bit message is mapped directly into an array of `WOTS_TW_CHAIN_COUNT1` hash chain indexes. The checksum is their maximum possible sum minus their actual sum.
-This checksum is then encoded into `WOTS_TW_CHAIN_COUNT2` hash chain indexes which are appended to the message indexes before signing and verification.
+Each hypertree layer signs its child subtree root using stateless `WOTS+C` (`SL_WOTS_C_CHAIN_BITS = <!-- CONST START SL_WOTS_C_CHAIN_BITS -->5<!-- CONST END SL_WOTS_C_CHAIN_BITS -->`, `SL_WOTS_C_CHAIN_COUNT = <!-- CONST START SL_WOTS_C_CHAIN_COUNT -->25<!-- CONST END SL_WOTS_C_CHAIN_COUNT -->`, `SL_WOTS_C_ZERO_BITS = <!-- CONST START SL_WOTS_C_ZERO_BITS -->3<!-- CONST END SL_WOTS_C_ZERO_BITS -->`, `SL_WOTS_C_VERIFY_SUM = <!-- CONST START SL_WOTS_C_VERIFY_SUM -->275<!-- CONST END SL_WOTS_C_VERIFY_SUM -->`, `SL_WOTS_C_CONSTANT_SUM = <!-- CONST START SL_WOTS_C_CONSTANT_SUM -->500<!-- CONST END SL_WOTS_C_CONSTANT_SUM -->`, `SL_WOTS_C_COUNTER_SIZE = <!-- CONST START SL_WOTS_C_COUNTER_SIZE -->3<!-- CONST END SL_WOTS_C_COUNTER_SIZE -->`-byte counter).
 
-This process starts by breaking a 128-bit message into `WOTS_TW_CHAIN_COUNT1` integers of `WOTS_TW_CHAIN_BITS` bits each in the range `[0, 2**WOTS_TW_CHAIN_BITS)`.
-The maximum possible sum of those indexes would be if every index was equal to `2**WOTS_TW_CHAIN_BITS - 1`, so the maximum sum is
+#### `sl_wots_c_map_digest(...)`
 
-```py
-WOTS_TW_CHECKSUM_MAX = WOTS_TW_CHAIN_COUNT1 * (2**WOTS_TW_CHAIN_BITS - 1)
-```
-
-This constant is also defined explicitly in the earlier [table of derived constants](#derived-constants).
-
-Given an array of `msg_indexes`, the checksum can be computed by:
-
-```py
-checksum = WOTS_TW_CHECKSUM_MAX - sum(msg_indexes)
-```
-
-This checksum is then converted into `WOTS_TW_CHAIN_COUNT2` integers of `WOTS_TW_CHAIN_BITS` bits each, which are appended to the original `msg_indexes`.
-
-
-#### `wots_tw_message_to_indexes(...)`
-
-<!-- DOC START wots_tw_message_to_indexes -->
-The WOTS-TW message map function. Converts a 16-byte `message` into a checksummed array of
-`WOTS_TW_CHAIN_COUNT` chain indexes in `[0, 2**WOTS_TW_CHAIN_BITS)`.
+<!-- DOC START sl_wots_c_map_digest -->
+The stateless WOTS+C digest map function. Evaluates a grinding `counter` and returns the
+constant-sum index set it yields when the leading `SL_WOTS_C_ZERO_BITS` bits are zero and the
+remaining `SL_WOTS_C_CHAIN_COUNT` digits sum to `SL_WOTS_C_CONSTANT_SUM`, or null otherwise.
 
 - Inputs:
-  - `message`: a 16-byte hash.
+  - `pk_seed`: a 16-byte public seed.
+  - `message`: a 16-byte subtree root digest.
+  - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
+  - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the stateless WOTS+C keypair.
+  - `counter`: an unsigned integer below `2**(8 * SL_WOTS_C_COUNTER_SIZE)`.
 - Output:
-  - a checksummed array of `WOTS_TW_CHAIN_COUNT` `WOTS_TW_CHAIN_BITS`-bit unsigned integers,
-    each in `[0, 2**WOTS_TW_CHAIN_BITS)`.
+  - a constant-sum set of `SL_WOTS_C_CHAIN_COUNT` chain indexes in
+    `[0, 2**SL_WOTS_C_CHAIN_BITS)`, or null.
 
 This function is only used in the stateless path, and by both the signer and the verifier.
 
 ```py
-def wots_tw_message_to_indexes(message: Bytes[16]) -> Array[UInt16, WOTS_TW_CHAIN_COUNT]:
-  msg_indexes = base_2b(message, WOTS_TW_CHAIN_BITS, WOTS_TW_CHAIN_COUNT1)
-  checksum = WOTS_TW_CHECKSUM_MAX - sum(msg_indexes)
+def sl_wots_c_map_digest(
+    pk_seed: Bytes[16],
+    message: Bytes[16],
+    layer: UInt8,
+    tree_address: UInt64,
+    keypair_index: UInt32,
+    counter: UInt32,
+) -> Optional[Array[UInt16, SL_WOTS_C_CHAIN_COUNT]]:
+  hashed = H_grind_sl(pk_seed, SlWotsCGrind(layer, tree_address, keypair_index), message, counter)
+  if hashed[0] >> (8 - SL_WOTS_C_ZERO_BITS) != 0:
+    return None
 
-  checksum_indexes = [0] * WOTS_TW_CHAIN_COUNT2
-  for i in range(WOTS_TW_CHAIN_COUNT2):
-    checksum_indexes[WOTS_TW_CHAIN_COUNT2 - 1 - i] = (checksum >> (WOTS_TW_CHAIN_BITS * i)) % 2**WOTS_TW_CHAIN_BITS
-
-  return msg_indexes + checksum_indexes
+  value = from_bytes(hashed)
+  indexes = [
+    (value >> (SL_WOTS_C_CHAIN_BITS * (SL_WOTS_C_CHAIN_COUNT - 1 - i))) % 2**SL_WOTS_C_CHAIN_BITS
+    for i in range(SL_WOTS_C_CHAIN_COUNT)
+  ]
+  if sum(indexes) == SL_WOTS_C_CONSTANT_SUM:
+    return indexes
+  return None
 ```
-<!-- DOC END wots_tw_message_to_indexes -->
+<!-- DOC END sl_wots_c_map_digest -->
 
-<!-- DOC START wots_tw_message_to_indexes_alt -->
-Alternative implementation, equivalent to `wots_tw_message_to_indexes` but using the
-more complex FIPS-205 algorithm.
+
+#### `sl_wots_c_grind_to_constant_sum(...)`
+
+<!-- DOC START sl_wots_c_grind_to_constant_sum -->
+The stateless WOTS+C grinding function. Grinds counters below `2**(8 * SL_WOTS_C_COUNTER_SIZE)`
+until one maps `message` to a valid zero-prefixed constant-sum index set, returning the lowest
+such counter and its index set.
+
+- Inputs:
+  - `pk_seed`: a 16-byte public seed.
+  - `message`: a 16-byte subtree root digest.
+  - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
+  - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the stateless WOTS+C keypair.
+- Outputs:
+  - the smallest valid grinding `counter` below `2**(8 * SL_WOTS_C_COUNTER_SIZE)`.
+  - the constant-sum set of `SL_WOTS_C_CHAIN_COUNT` chain indexes it yields.
+  - or `Err(WotsCGrindExhausted())`, in place of both.
+
+This function is only used in the stateless path, and only by the signer.
 
 ```py
-def wots_tw_message_to_indexes_alt(message: Bytes[16]) -> Array[UInt16, WOTS_TW_CHAIN_COUNT]:
-  SPHX_WOTS_CHECKSUM_SHIFT = (8 - (WOTS_TW_CHAIN_BITS * WOTS_TW_CHAIN_COUNT2) % 8) % 8
-  SPHX_WOTS_CHECKSUM_BYTE_LEN = ceildiv(WOTS_TW_CHAIN_COUNT2 * WOTS_TW_CHAIN_BITS, 8)
-  msg_indexes = base_2b(message, WOTS_TW_CHAIN_BITS, WOTS_TW_CHAIN_COUNT1)
-  checksum = (WOTS_TW_CHECKSUM_MAX - sum(msg_indexes)) << SPHX_WOTS_CHECKSUM_SHIFT
-  checksum_bytes = to_bytes(checksum, SPHX_WOTS_CHECKSUM_BYTE_LEN)
-  checksum_indexes = base_2b(checksum_bytes, WOTS_TW_CHAIN_BITS, WOTS_TW_CHAIN_COUNT2)
-  return msg_indexes + checksum_indexes
+def sl_wots_c_grind_to_constant_sum(
+    pk_seed: Bytes[16],
+    message: Bytes[16],
+    layer: UInt8,
+    tree_address: UInt64,
+    keypair_index: UInt32,
+) -> Result[tuple[UInt32, Array[UInt16, SL_WOTS_C_CHAIN_COUNT]], WotsCGrindExhausted]:
+  for counter in range(2**(8 * SL_WOTS_C_COUNTER_SIZE)):
+    indexes = sl_wots_c_map_digest(pk_seed, message, layer, tree_address, keypair_index, counter)
+    if indexes is not None:
+      return (counter, indexes)
+
+  return Err(WotsCGrindExhausted())
 ```
-<!-- DOC END wots_tw_message_to_indexes_alt -->
-
-This algorithm is used by both signer and verifier, and **it is security-critical for both implementations to match.**
-
-Note especially how the _low-order_ bits of the checksum are shifted off first, and they are inserted snugly at the very end of the checksum indexes, with some padding bits which are always zero in between them and the message indexes.
-The checksum bits are NOT appended directly to the message indexes.
+<!-- DOC END sl_wots_c_grind_to_constant_sum -->
 
 
-##### Example
+#### `sl_wots_c_pubkey_gen(...)`
 
-Consider the following message indexes:
-
-```py
-msg = [10, 11, 2, 2, 3, 12, 15, 8, 1, 2, 8, 2, 2, 10, 9, 13, 10, 11, 2, 2, 3, 12, 15, 8, 1, 2, 8, 2, 2, 10, 9, 13]
-```
-
-The checksum of these message indexes is:
-
-```py
-checksum = WOTS_TW_CHECKSUM_MAX - sum(msg)
-         = 260
-         = 0b100000100
-```
-
-The original message has a binary representation:
-
-```
-1010 1011 0010 ... 1010 1001 1101
-```
-
-
-After appending the checksum, the final checksummed index sequence should look like this:
-
-```
-1010 1011 0010 ... 1010 1001 1101 0001 0000 0100
-                                  ^^^^^^^^^^^^^^
-                                     checksum
-```
-
-
-#### `wots_tw_pubkey_gen(...)`
-
-<!-- DOC START wots_tw_pubkey_gen -->
-The WOTS-TW public key generation function. Computes the 16-byte WOTS-TW public key of the
-keypair at `keypair_index` in the XMSS tree at `layer` and `tree_address`.
+<!-- DOC START sl_wots_c_pubkey_gen -->
+The stateless WOTS+C public key generation function. Computes the 16-byte WOTS+C public key of
+the keypair at `keypair_index` in the XMSS tree at `layer` and `tree_address`.
 
 - Inputs:
   - `sk_seed`: a 16-byte secret.
   - `pk_seed`: a 16-byte public seed.
   - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
   - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
-  - `keypair_index`: a 32-bit unsigned integer, the index of the WOTS-TW keypair.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the stateless WOTS+C keypair.
 - Output:
-  - a 16-byte hash representing the WOTS-TW public key.
+  - a 16-byte hash representing the stateless WOTS+C public key.
 
 This function is only used in the stateless path, and only by the signer.
 
-Corresponds to SLH-DSA Algorithm 6[^slhdsa].
-
 ```py
-def wots_tw_pubkey_gen(
+def sl_wots_c_pubkey_gen(
     sk_seed: Bytes[16],
     pk_seed: Bytes[16],
     layer: UInt8,
     tree_address: UInt64,
     keypair_index: UInt32,
 ) -> Bytes[16]:
-  wots_pk = [b''] * WOTS_TW_CHAIN_COUNT
-  for i in range(WOTS_TW_CHAIN_COUNT):
-    sk = PRF(pk_seed, sk_seed, WotsTwPrf(layer, tree_address, keypair_index, i))
-    wots_pk[i] = wots_tw_chain_iter(
-      sk, 0, 2**WOTS_TW_CHAIN_BITS - 1, pk_seed, layer, tree_address, keypair_index, i
+  wots_pk = [b''] * SL_WOTS_C_CHAIN_COUNT
+  for i in range(SL_WOTS_C_CHAIN_COUNT):
+    sk = PRF(pk_seed, sk_seed, SlWotsCPrf(layer, tree_address, keypair_index, i))
+    wots_pk[i] = sl_wots_c_chain_iter(
+      sk, 0, 2**SL_WOTS_C_CHAIN_BITS - 1, pk_seed, layer, tree_address, keypair_index, i
     )
 
-  return T_sl(pk_seed, WotsTwPk(layer, tree_address, keypair_index), concat(wots_pk))
+  return T_sl(pk_seed, SlWotsCPk(layer, tree_address, keypair_index), concat(wots_pk))
 ```
-<!-- DOC END wots_tw_pubkey_gen -->
+<!-- DOC END sl_wots_c_pubkey_gen -->
 
 
-#### `wots_tw_sign(...)`
+#### `sl_wots_c_sign(...)`
 
-<!-- DOC START wots_tw_sign -->
-The WOTS-TW signing function. Produces a WOTS-TW signature on a 16-byte `message`, with the
-keypair at `keypair_index` in the XMSS tree at `layer` and `tree_address`.
+<!-- DOC START sl_wots_c_sign -->
+The stateless WOTS+C signing function. Produces a stateless WOTS+C signature on a 16-byte
+`message`, with the keypair at `keypair_index` in the XMSS tree at `layer` and `tree_address`.
 
 - Inputs:
-  - `message`: a 16-byte message to sign.
+  - `message`: a 16-byte subtree root digest to sign.
   - `sk_seed`: a 16-byte secret.
   - `pk_seed`: a 16-byte public seed.
   - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
   - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
-  - `keypair_index`: a 32-bit unsigned integer, the index of the WOTS-TW keypair.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the stateless WOTS+C keypair.
 - Output:
-  - a `WOTS_TW_CHAINS_SIZE`-byte signature.
+  - a `SL_WOTS_C_SIGNATURE_SIZE`-byte signature, or `Err(WotsCGrindExhausted())`.
 
 This function is only used in the stateless path, and only by the signer.
 
-Corresponds to SLH-DSA Algorithm 7[^slhdsa].
-
 ```py
-def wots_tw_sign(
+def sl_wots_c_sign(
     message: Bytes[16],
     sk_seed: Bytes[16],
     pk_seed: Bytes[16],
     layer: UInt8,
     tree_address: UInt64,
     keypair_index: UInt32,
-) -> Bytes[WOTS_TW_CHAINS_SIZE]:
-  indexes = wots_tw_message_to_indexes(message)
-  signature = [b''] * WOTS_TW_CHAIN_COUNT
-  for i in range(WOTS_TW_CHAIN_COUNT):
-    sk = PRF(pk_seed, sk_seed, WotsTwPrf(layer, tree_address, keypair_index, i))
-    signature[i] = wots_tw_chain_iter(
+) -> Result[Bytes[SL_WOTS_C_SIGNATURE_SIZE], WotsCGrindExhausted]:
+  # Grind a 3-byte counter whose digest satisfies the leading-zero and constant-sum rules.
+  grinded = sl_wots_c_grind_to_constant_sum(pk_seed, message, layer, tree_address, keypair_index)
+  if isinstance(grinded, Err):
+    return grinded
+
+  counter, indexes = grinded
+  signature = [b''] * SL_WOTS_C_CHAIN_COUNT
+  for i in range(SL_WOTS_C_CHAIN_COUNT):
+    sk = PRF(pk_seed, sk_seed, SlWotsCPrf(layer, tree_address, keypair_index, i))
+    signature[i] = sl_wots_c_chain_iter(
       sk, 0, indexes[i], pk_seed, layer, tree_address, keypair_index, i
     )
-  return concat(signature)
+
+  # Prepend the 3-byte big-endian grinding counter so recovery can re-derive the chain starting
+  # positions from `message` and reject invalid counters before walking the 25 revealed chains.
+  return to_bytes(counter, SL_WOTS_C_COUNTER_SIZE) + concat(signature)
 ```
-<!-- DOC END wots_tw_sign -->
+<!-- DOC END sl_wots_c_sign -->
 
 
-#### `wots_tw_pubkey_from_sig(...)`
+#### `sl_wots_c_pubkey_from_sig(...)`
 
-<!-- DOC START wots_tw_pubkey_from_sig -->
-The WOTS-TW verification function. Recovers a WOTS-TW public key from a `signature` on a 16-byte
-`message`.
+<!-- DOC START sl_wots_c_pubkey_from_sig -->
+The stateless WOTS+C verification function. Recovers a stateless WOTS+C public key from a
+`signature` on a 16-byte `message`, or returns null if the counter fails validation.
 
 - Inputs:
-  - `signature`: a `WOTS_TW_CHAINS_SIZE`-byte signature.
-  - `message`: a 16-byte message.
+  - `signature`: a `SL_WOTS_C_SIGNATURE_SIZE`-byte signature.
+  - `message`: a 16-byte subtree root digest.
   - `pk_seed`: a 16-byte public seed.
   - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
   - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
-  - `keypair_index`: a 32-bit unsigned integer, the index of the WOTS-TW keypair.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the stateless WOTS+C keypair.
 - Output:
-  - a 16-byte hash representing the WOTS-TW public key.
+  - a 16-byte hash representing the stateless WOTS+C public key, or null.
 
 This function is only used in the stateless path, and by both the signer and the verifier.
 
-Corresponds to SLH-DSA Algorithm 8[^slhdsa].
-
 ```py
-def wots_tw_pubkey_from_sig(
-    signature: Bytes[WOTS_TW_CHAINS_SIZE],
+def sl_wots_c_pubkey_from_sig(
+    signature: Bytes[SL_WOTS_C_SIGNATURE_SIZE],
     message: Bytes[16],
     pk_seed: Bytes[16],
     layer: UInt8,
     tree_address: UInt64,
     keypair_index: UInt32,
-) -> Bytes[16]:
-  indexes = wots_tw_message_to_indexes(message)
-  wots_pk = [b''] * WOTS_TW_CHAIN_COUNT
-  for i in range(WOTS_TW_CHAIN_COUNT):
-    wots_pk[i] = wots_tw_chain_iter(
-      signature[i*16 : (i+1)*16], indexes[i], 2**WOTS_TW_CHAIN_BITS - 1, pk_seed,
-      layer, tree_address, keypair_index, i
+) -> Optional[Bytes[16]]:
+  # Parse the leading 3-byte counter first to reproduce the constant-sum chain starting positions
+  # and reject counters that violate the leading-zero or constant-sum constraints.
+  counter = from_bytes(signature[0:SL_WOTS_C_COUNTER_SIZE])
+  indexes = sl_wots_c_map_digest(pk_seed, message, layer, tree_address, keypair_index, counter)
+  if indexes is None:
+    return None
+
+  # Walk each revealed 16-byte chain node from its reconstructed starting position to the chain tip.
+  wots_pk = [b''] * SL_WOTS_C_CHAIN_COUNT
+  for i in range(SL_WOTS_C_CHAIN_COUNT):
+    start_offset = SL_WOTS_C_COUNTER_SIZE + i * 16
+    wots_pk[i] = sl_wots_c_chain_iter(
+      signature[start_offset : start_offset + 16], indexes[i], 2**SL_WOTS_C_CHAIN_BITS - 1,
+      pk_seed, layer, tree_address, keypair_index, i
     )
 
-  return T_sl(pk_seed, WotsTwPk(layer, tree_address, keypair_index), concat(wots_pk))
+  return T_sl(pk_seed, SlWotsCPk(layer, tree_address, keypair_index), concat(wots_pk))
 ```
-<!-- DOC END wots_tw_pubkey_from_sig -->
+<!-- DOC END sl_wots_c_pubkey_from_sig -->
 
 
-### WOTS+C
+### Stateful WOTS+C
 
 WOTS+C was designed as an improvement to WOTS-TW[^sphincs+c].
-It is superior in compactness & performance, but we nonetheless use WOTS-TW for the stateless path to retain compatibility with SLH-DSA[^slhdsa], while WOTS+C is used in the custom stateful component of SHRINCS to reduce signature size.
+The stateful path uses `32 x 16` WOTS+C (`WOTS_C_CHAIN_BITS = <!-- CONST START WOTS_C_CHAIN_BITS -->4<!-- CONST END WOTS_C_CHAIN_BITS -->`, `WOTS_C_CHAIN_COUNT = <!-- CONST START WOTS_C_CHAIN_COUNT -->32<!-- CONST END WOTS_C_CHAIN_COUNT -->`, 2-byte counter) to keep stateful signing and key-generation costs low while preserving compact signatures and constant-work verification.
 
 WOTS+C replaces the checksum in WOTS-TW with a protocol requirement that any message must be mapped to a set of indexes that sum to a fixed constant.
 This prevents WOTS forgeries because an incremental increase in any index of a hash chain must be balanced out by decrementing a different index.
@@ -1901,16 +1975,15 @@ In SHRINCS, we instantiate XMSS twice, to be used differently in both stateful a
 Both schemes are Merkle trees whose leaves are OTS keypairs and whose root is the public key.
 Their tree structures differ: XMSS (stateless path) is always a perfectly balanced tree of fixed height, while FXMSS (stateful path) admits flexible structures, with WOTS+C leaves placed at varying depths.
 
-- In the stateless component, traditional balanced XMSS is used with WOTS-TW as the leaf OTS scheme to certify child layers of the SLH-DSA hypertree, and to certify FORS public keys.
-- In the stateful component, Flexible XMSS (FXMSS) is used with WOTS+C to sign messages directly.
+- In the stateless component, balanced XMSS trees with per-layer heights `SPHX_LAYER_HEIGHTS` use stateless `WOTS+C` leaves to certify child layers of the hypertree and to certify `WL-FORS` public keys.
+- In the stateful component, Flexible XMSS (FXMSS) is used with stateful `WOTS+C` to sign messages directly.
 
-In XMSS (stateless path), merkle trees are always perfectly balanced, and always have a fixed height `SPHX_XMSS_HEIGHT`.
-This matches the XMSS tree structure specified in FIPS-205.
+In XMSS (stateless path), Merkle trees at layer `layer` are always perfectly balanced with height `SPHX_LAYER_HEIGHTS[layer]`.
 
-In FXMSS (stateful path), merkle trees can be balanced or unbalanced, and the WOTS+C leaf keys may be placed up to `FXMSS_HEIGHT` layers deep.
+In FXMSS (stateful path), Merkle trees can be balanced or unbalanced, and the WOTS+C leaf keys may be placed up to `FXMSS_HEIGHT` (<!-- CONST START FXMSS_HEIGHT -->232<!-- CONST END FXMSS_HEIGHT -->) layers deep.
 This permits more flexible constructions.
 
-Notably for security, XMSS is always used as part of the SPHINCS (SLH-DSA) framework to sign trusted messages generated by the signer, while FXMSS is used as a standalone scheme and so may sign untrusted messages.
+Notably for security, XMSS is always used as part of the stateless hypertree framework to sign trusted roots generated by the signer, while FXMSS is used as a standalone scheme and so may sign untrusted messages.
 This means the interfaces of both XMSS and FXMSS are slightly different, and this is a crucial security requirement.
 
 >[!note]
@@ -1922,22 +1995,19 @@ This means the interfaces of both XMSS and FXMSS are slightly different, and thi
 > The node at height `h` and index `i` has child nodes at indexes `2*i` (left) and `2*i + 1` (right) at height `h - 1`.
 > Conversely, the ancestor of that node `j` layers above it has index `i >> j`, and the sibling of that ancestor has index `(i >> j) ^ 1`.
 >
-> More specifically for the different merkle tree constructions of XMSS, FXMSS, and FORS:
+> More specifically for the different merkle tree constructions of XMSS, FXMSS, and WL-FORS:
 >
-> - In XMSS, the WOTS-TW leaves sit at height 0, and the root sits at height `SPHX_XMSS_HEIGHT`.
->   All leaves share a common layer.
-> - In FXMSS, the WOTS+C leaves can sit at any height, and the root always sits at height `FXMSS_HEIGHT`.
+> - In XMSS, the stateless `WOTS+C` leaves sit at height 0, and the root of a layer-`layer` tree sits at height `SPHX_LAYER_HEIGHTS[layer]`.
+>   All leaves in a given XMSS tree share a common layer.
+> - In FXMSS, the stateful `WOTS+C` leaves can sit at any height, and the root always sits at height `FXMSS_HEIGHT`.
 >   We often refer to a node's depth as its distance below the root: `depth = FXMSS_HEIGHT - height`.
 >   Because WOTS+C leaves may be placed at different depths, there is no common leaf layer.
->   A leaf sits at height 0 only at the maximum depth of 255.
->   In this sense `FXMSS_HEIGHT` is an "imaginary" height because no real FXMSS tree can fully explore the enormous possible space of 2<sup>256</sup> nodes.
-> - In FORS, the preimage leaves sit at height 0, and the root of each of the merkle trees in the forest is at height `SPHX_FORS_HEIGHT`.
->   All leaves share a common layer, but internally FORS tree node indexes count across the entire forest, and so the indexing scheme is more subtle.
->   A node at index `i` in the `j`-th FORS tree at height `h` actually has a forest-wide index of `j * 2**(SPHX_FORS_HEIGHT - h) + i`, which is filled in the `tree_index` field in `ADRS` under the `SL_FORS_TREE` type.
->   In other words, the index of a FORS node or leaf must account for all the other nodes to its left at the same height in the other FORS trees.
+>   A leaf sits at height 0 only at the maximum depth of <!-- CONST START FXMSS_HEIGHT -->232<!-- CONST END FXMSS_HEIGHT -->.
+> - In WL-FORS, the compressed Winternitz leaves sit at height 0, and the root of each of the `WL_FORS_COUNT` merkle trees in the forest sits at height `WL_FORS_HEIGHT`.
+>   All leaves share a common layer, and node indexes count across the entire forest: a node at index `i` in the `j`-th WL-FORS tree at height `h` has a forest-wide index of `j * 2**(WL_FORS_HEIGHT - h) + i`, which is filled in the `tree_index` field in `ADRS` under `SL_WLFORS_TREE` (and `leaf_index` under `SL_WLFORS_PRF`, `SL_WLFORS_CHAIN`, and `SL_WLFORS_LEAF` at height 0).
 >
 > When merkle nodes are combined with the hash function `H`, the coordinates written into the `ADRS` are those of the node being computed (the parent), not of its children.
-> In XMSS, the tree height field of an `SL_XMSS_TREE` address therefore only takes values 1 through `SPHX_XMSS_HEIGHT` - Leaf nodes are not addressed by tree coordinates at all, but through the WOTS-TW keypair index, which equals the leaf's index at height 0.
+> In XMSS, the tree height field of an `SL_XMSS_TREE` address therefore only takes values 1 through `SPHX_LAYER_HEIGHTS[layer]` - Leaf nodes are not addressed by tree coordinates at all, but through the stateless `WOTS+C` keypair index, which equals the leaf's index at height 0.
 > In FXMSS (stateful path), a WOTS+C leaf's coordinates are carried in the `node_height` and `node_index` fields of `ADRS`.
 
 Unlike a directionless merkle tree, XMSS requires explicit left/right direction in the structure of its merkle tree for security.[^xmss-directional]
@@ -1968,8 +2038,6 @@ The XMSS internal node computation function. Recursively computes the XMSS node 
 
 This function is only used in the stateless path, and only by the signer.
 
-Corresponds to SLH-DSA Algorithm 9[^slhdsa].
-
 ```py
 def xmss_node(
     sk_seed: Bytes[16],
@@ -1979,11 +2047,14 @@ def xmss_node(
     layer: UInt8,
     tree_address: UInt64,
 ) -> Bytes[16]:
-  assert node_height <= SPHX_XMSS_HEIGHT
-  assert node_index < 2**(SPHX_XMSS_HEIGHT - node_height)
+  assert layer < SPHX_LAYER_COUNT
+  layer_height = SPHX_LAYER_HEIGHTS[layer]
+  assert node_height <= layer_height
+  assert node_index < 2**(layer_height - node_height)
 
-  if node_height == 0: # Bottom layer: return the WOTS-TW pubkey hash.
-    return wots_tw_pubkey_gen(sk_seed, pk_seed, layer, tree_address, node_index)
+  if node_height == 0:
+    # Bottom layer: return the WOTS+C pubkey hash.
+    return sl_wots_c_pubkey_gen(sk_seed, pk_seed, layer, tree_address, node_index)
 
   # Recursively derive the left/right child nodes.
   lchild_index = node_index << 1
@@ -2001,23 +2072,22 @@ def xmss_node(
 #### `xmss_sign(...)`
 
 <!-- DOC START xmss_sign -->
-The XMSS signing function. Produces a deterministic WOTS-TW signature at leaf `keypair_index` and
-the Merkle authentication path of that leaf, which together form an XMSS signature, in the XMSS
-tree at `layer` and `tree_address`.
+The XMSS signing function. Produces a deterministic stateless WOTS+C signature at leaf
+`keypair_index` and the Merkle authentication path of that leaf, which together form an XMSS
+signature, in the XMSS tree at `layer` and `tree_address`.
 
 - Inputs:
   - `message`: a 16-byte message to sign.
   - `sk_seed`: a 16-byte secret.
-  - `keypair_index`: a 32-bit unsigned integer, the index of the WOTS-TW keypair to sign with.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the WOTS+C keypair to sign with.
   - `pk_seed`: a 16-byte public seed.
   - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
   - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
 - Output:
-  - a `SPHX_XMSS_SIGNATURE_SIZE`-byte signature.
+  - a `(SL_WOTS_C_SIGNATURE_SIZE + 16 * SPHX_LAYER_HEIGHTS[layer])`-byte signature,
+    or `Err(WotsCGrindExhausted())`.
 
 This function is only used in the stateless path, and only by the signer.
-
-Corresponds to SLH-DSA Algorithm 10[^slhdsa].
 
 ```py
 def xmss_sign(
@@ -2027,15 +2097,22 @@ def xmss_sign(
     pk_seed: Bytes[16],
     layer: UInt8,
     tree_address: UInt64,
-) -> Bytes[SPHX_XMSS_SIGNATURE_SIZE]:
-  assert keypair_index < 2**SPHX_XMSS_HEIGHT
+) -> Result[
+    Bytes[SPHX_XMSS_SIGNATURE_SIZE_MIN:SPHX_XMSS_SIGNATURE_SIZE_MAX],
+    WotsCGrindExhausted,
+]:
+  assert layer < SPHX_LAYER_COUNT
+  layer_height = SPHX_LAYER_HEIGHTS[layer]
+  assert keypair_index < 2**layer_height
 
-  # Sign the message with WOTS-TW.
-  sig = wots_tw_sign(message, sk_seed, pk_seed, layer, tree_address, keypair_index)
+  # Sign the message with stateless WOTS+C.
+  sig = sl_wots_c_sign(message, sk_seed, pk_seed, layer, tree_address, keypair_index)
+  if isinstance(sig, Err):
+    return sig
 
   # Compute the Merkle authentication path.
-  auth_path = [b''] * SPHX_XMSS_HEIGHT
-  for j in range(SPHX_XMSS_HEIGHT):
+  auth_path = [b''] * layer_height
+  for j in range(layer_height):
     sibling_index = (keypair_index >> j) ^ 1
     auth_path[j] = xmss_node(sk_seed, sibling_index, j, pk_seed, layer, tree_address)
 
@@ -2048,39 +2125,43 @@ def xmss_sign(
 
 <!-- DOC START xmss_pubkey_from_sig -->
 The XMSS verification function. Recovers an XMSS root from a `signature` on a 16-byte `message`
-at leaf `keypair_index`, in the XMSS tree at `layer` and `tree_address`.
+at leaf `keypair_index`, in the XMSS tree at `layer` and `tree_address`, or returns null if the
+embedded WOTS+C counter fails validation.
 
 - Inputs:
-  - `keypair_index`: a 32-bit unsigned integer, the index of the WOTS-TW keypair to sign with.
-  - `signature`: a `SPHX_XMSS_SIGNATURE_SIZE`-byte signature.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the WOTS+C keypair to sign with.
+  - `signature`: a `(SL_WOTS_C_SIGNATURE_SIZE + 16 * SPHX_LAYER_HEIGHTS[layer])`-byte signature.
   - `message`: a 16-byte message.
   - `pk_seed`: a 16-byte public seed.
   - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
   - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
 - Output:
-  - a 16-byte XMSS root node hash.
+  - a 16-byte XMSS root node hash, or null.
 
 This function is only used in the stateless path, and by both the signer and the verifier.
-
-Corresponds to SLH-DSA Algorithm 11[^slhdsa].
 
 ```py
 def xmss_pubkey_from_sig(
     keypair_index: UInt32,
-    signature: Bytes[SPHX_XMSS_SIGNATURE_SIZE],
+    signature: Bytes[SPHX_XMSS_SIGNATURE_SIZE_MIN:SPHX_XMSS_SIGNATURE_SIZE_MAX],
     message: Bytes[16],
     pk_seed: Bytes[16],
     layer: UInt8,
     tree_address: UInt64,
-) -> Bytes[16]:
-  assert keypair_index < 2**SPHX_XMSS_HEIGHT
+) -> Optional[Bytes[16]]:
+  assert layer < SPHX_LAYER_COUNT
+  layer_height = SPHX_LAYER_HEIGHTS[layer]
+  assert keypair_index < 2**layer_height
+  assert len(signature) == SL_WOTS_C_SIGNATURE_SIZE + 16 * layer_height
 
-  wots_sig = signature[0 : WOTS_TW_CHAINS_SIZE]
-  xmss_auth = signature[WOTS_TW_CHAINS_SIZE : SPHX_XMSS_SIGNATURE_SIZE]
+  wots_sig = signature[0 : SL_WOTS_C_SIGNATURE_SIZE]
+  xmss_auth = signature[SL_WOTS_C_SIGNATURE_SIZE :]
 
-  node = wots_tw_pubkey_from_sig(wots_sig, message, pk_seed, layer, tree_address, keypair_index)
+  node = sl_wots_c_pubkey_from_sig(wots_sig, message, pk_seed, layer, tree_address, keypair_index)
+  if node is None:
+    return None
 
-  for k in range(SPHX_XMSS_HEIGHT):
+  for k in range(layer_height):
     parent = XmssTree(layer, tree_address, k + 1, keypair_index >> (k + 1))
     sibling = xmss_auth[k*16 : (k+1)*16]
     if (keypair_index >> k) % 2 == 1:
@@ -2097,9 +2178,9 @@ def xmss_pubkey_from_sig(
 
 The SHRINCS stateless path utilizes the design strategy of a _hypertree,_ first introduced by the original SPHINCS paper[^sphincs].
 A hypertree is a tree of XMSS trees arranged in _layers_.
-Each XMSS tree has `2**SPHX_XMSS_HEIGHT` WOTS-TW leaves.
-At layer 0, each WOTS-TW leaf signs a 16-byte hash.
-At each higher layer, each WOTS-TW leaf signs the root of an XMSS tree one layer below.
+Each XMSS tree at layer `layer` has `2**SPHX_LAYER_HEIGHTS[layer]` stateless `WOTS+C` leaves (`2**9` on layers `0..3` and `2**8` on top layer `4`).
+At layer 0, each `WOTS+C` leaf signs a 16-byte `WL-FORS` public key hash.
+At each higher layer, each `WOTS+C` leaf signs the root of an XMSS tree one layer below.
 Every child tree is thus verifiably connected to the root tree, in a similar fashion to TLS certificate chains.
 
 Because each XMSS tree is generated deterministically from a seed, the signer does not need to worry about OTS key reuse when certifying child XMSS trees, and so she can avoid caching every XMSS tree in the hypertree.
@@ -2119,20 +2200,19 @@ The following algorithms are used only for stateless hypertree signing and verif
 #### `hypertree_sign(...)`
 
 <!-- DOC START hypertree_sign -->
-The hypertree signing function. Signs a 16-byte `message` through a hypertree of XMSS trees.
+The hypertree signing function. Signs a 16-byte `message` through an asymmetric hypertree of
+XMSS trees with per-layer heights `SPHX_LAYER_HEIGHTS`.
 
 - Inputs:
   - `message`: a 16-byte message to sign.
   - `sk_seed`: a 16-byte secret.
   - `pk_seed`: a 16-byte public seed.
   - `tree_index`: a 64-bit unsigned integer, the index (from the left) of the bottom-layer XMSS tree to sign with.
-  - `leaf_index`: a 32-bit unsigned integer, the index (from the left) of the WOTS-TW key in the bottom-layer XMSS tree to sign with.
+  - `leaf_index`: a 32-bit unsigned integer, the index (from the left) of the WOTS+C key in the bottom-layer XMSS tree to sign with.
 - Output:
-  - a `HYPERTREE_SIGNATURE_SIZE`-byte signature.
+  - a `HYPERTREE_SIGNATURE_SIZE`-byte signature, or `Err(WotsCGrindExhausted())`.
 
 This function is only used in the stateless path, and only by the signer.
-
-Corresponds to SLH-DSA Algorithm 12[^slhdsa].
 
 ```py
 def hypertree_sign(
@@ -2141,17 +2221,25 @@ def hypertree_sign(
     pk_seed: Bytes[16],
     tree_index: UInt64,
     leaf_index: UInt32,
-) -> Bytes[HYPERTREE_SIGNATURE_SIZE]:
+) -> Result[Bytes[HYPERTREE_SIGNATURE_SIZE], WotsCGrindExhausted]:
   assert tree_index < 2**SPHX_TREE_INDEX_BITS
-  assert leaf_index < 2**SPHX_XMSS_HEIGHT
+  assert leaf_index < 2**SPHX_BOTTOM_XMSS_HEIGHT
 
   sig = [b''] * SPHX_LAYER_COUNT
   for j in range(SPHX_LAYER_COUNT):
     layer_sig = xmss_sign(message, sk_seed, leaf_index, pk_seed, j, tree_index)
-    message = xmss_pubkey_from_sig(leaf_index, layer_sig, message, pk_seed, j, tree_index)
-    leaf_index = tree_index % (2**SPHX_XMSS_HEIGHT)
-    tree_index >>= SPHX_XMSS_HEIGHT
+    if isinstance(layer_sig, Err):
+      return layer_sig
+    root = xmss_pubkey_from_sig(leaf_index, layer_sig, message, pk_seed, j, tree_index)
+    assert root is not None
+    message = root
     sig[j] = layer_sig
+    if j + 1 < SPHX_LAYER_COUNT:
+      # Asymmetric layer heights `(9, 9, 9, 9, 8)` narrow the leaf-index slice from 9 bits
+      # on layers 1..3 to 8 bits on the top root layer 4, shifting the remaining tree address.
+      next_height = SPHX_LAYER_HEIGHTS[j + 1]
+      leaf_index = tree_index % (2**next_height)
+      tree_index >>= next_height
 
   return concat(sig)
 ```
@@ -2169,14 +2257,12 @@ it against `sl_root`.
   - `signature`: a `HYPERTREE_SIGNATURE_SIZE`-byte signature.
   - `pk_seed`: a 16-byte public seed.
   - `tree_index`: a 64-bit unsigned integer, the index (from the left) of the bottom-layer XMSS tree to sign with.
-  - `leaf_index`: a 32-bit unsigned integer, the index (from the left) of the WOTS-TW key in the bottom-layer XMSS tree to sign with.
+  - `leaf_index`: a 32-bit unsigned integer, the index (from the left) of the WOTS+C key in the bottom-layer XMSS tree to sign with.
   - `sl_root`: the 16-byte root hash of the stateless root tree.
 - Output:
   - a boolean indicating if the signature is valid.
 
 This function is only used in the stateless path, and only by the verifier.
-
-Corresponds to SLH-DSA Algorithm 13[^slhdsa].
 
 ```py
 def hypertree_verify(
@@ -2188,13 +2274,25 @@ def hypertree_verify(
     sl_root: Bytes[16],
 ) -> bool:
   assert tree_index < 2**SPHX_TREE_INDEX_BITS
-  assert leaf_index < 2**SPHX_XMSS_HEIGHT
+  assert leaf_index < 2**SPHX_BOTTOM_XMSS_HEIGHT
 
+  offset = 0
   for j in range(SPHX_LAYER_COUNT):
-    layer_sig = signature[j * SPHX_XMSS_SIGNATURE_SIZE : (j+1) * SPHX_XMSS_SIGNATURE_SIZE]
-    message = xmss_pubkey_from_sig(leaf_index, layer_sig, message, pk_seed, j, tree_index)
-    leaf_index = tree_index % (2**SPHX_XMSS_HEIGHT)
-    tree_index >>= SPHX_XMSS_HEIGHT
+    # Each asymmetric layer carries a fixed WOTS+C signature plus `SPHX_LAYER_HEIGHTS[j]`
+    # 16-byte auth-path nodes (547 bytes on layers 0..3, 531 bytes on top layer 4).
+    layer_sig_size = SL_WOTS_C_SIGNATURE_SIZE + 16 * SPHX_LAYER_HEIGHTS[j]
+    layer_sig = signature[offset : offset + layer_sig_size]
+    offset += layer_sig_size
+    recovered = xmss_pubkey_from_sig(leaf_index, layer_sig, message, pk_seed, j, tree_index)
+    if recovered is None:
+      return False
+    message = recovered
+    if j + 1 < SPHX_LAYER_COUNT:
+      # Extract the next layer's leaf index using `SPHX_LAYER_HEIGHTS[j + 1]` bits
+      # (9 bits for layers 1..3, 8 bits for top layer 4) and shift `tree_index` upward.
+      next_height = SPHX_LAYER_HEIGHTS[j + 1]
+      leaf_index = tree_index % (2**next_height)
+      tree_index >>= next_height
 
   return message == sl_root
 ```
@@ -2275,7 +2373,7 @@ However, since each WOTS+C leaf can be used only once, subsequent signatures wil
 Eventually, after `depth + 1` signatures, the UXMSS stateful path will be exhausted and unusable, and the last few stateful signatures will be very large.
 
 For most use cases, unless compute power is very limited, we recommend setting `depth = FXMSS_HEIGHT` for UXMSS (the maximum), as even a WOTS+C leaf at maximum depth will still produce a shorter signature than the stateless path.
-FXMSS depth cannot exceed `FXMSS_HEIGHT = 255` because the FXMSS node height number is encoded into the signature and `ADRS` as a single byte.
+FXMSS depth cannot exceed `FXMSS_HEIGHT = <!-- CONST START FXMSS_HEIGHT -->232<!-- CONST END FXMSS_HEIGHT -->` so that `SHRINCS_SF_SIGNATURE_SIZE_MAX` (<!-- CONST START SHRINCS_SF_SIGNATURE_SIZE_MAX -->4247<!-- CONST END SHRINCS_SF_SIGNATURE_SIZE_MAX --> bytes) remains strictly below `SHRINCS_SL_SIGNATURE_SIZE` (<!-- CONST START SHRINCS_SL_SIGNATURE_SIZE -->4272<!-- CONST END SHRINCS_SL_SIGNATURE_SIZE --> bytes); `shrincs_keygen` and `shrincs_sign` both reject `tree_depth > FXMSS_HEIGHT` with `Err(InvalidFxmssStructure())`.
 The `depth` of a UXMSS tree must not be zero.
 
 
@@ -2304,7 +2402,7 @@ The exact size of the constant-size signatures is also dictated by `depth`: each
 Furthermore, each step doubles the number of leaf nodes, and so doubles the signature budget, but also doubles the amount of computational work needed for BXMSS key generation and/or signing.
 
 Signer implementations may specify any depth up to `BXMSS_MAX_DEPTH`.
-Typical depths range from `depth = 8` (256 signatures, matching the budget of UXMSS) to `depth = 20` (about 1 million signatures).
+Typical depths range from `depth = 8` (256 signatures, exceeding the maximum UXMSS budget of 233 at `FXMSS_HEIGHT = 232`) to `depth = 20` (about 1 million signatures).
 The `depth` of a BXMSS tree must not be zero.
 
 
@@ -2541,114 +2639,224 @@ def fxmss_pubkey_from_sig(
 <!-- DOC END fxmss_pubkey_from_sig -->
 
 
-### FORS
+### WL-FORS
 
-The stateless signing path of SHRINCS uses Forest Of Random Subsets (FORS), a hash-based _few-time_ signature scheme (FTS), to sign messages.
+The stateless signing path of SHRINCS uses Winternitz-Leaf FORS (`WL-FORS`), a hash-based _few-time_ signature scheme (FTS), to sign messages.
 
-Compared to one-time signature (OTS) schemes like Winternitz, FTS schemes are characterized by security which resists forgery even when a keypair is reused to sign multiple messages.
-The degradation in security can be quantified and calibrated using parameters, so that forgery-resistance does not fall below a target bound.
-FORS is one such FTS scheme.
+Compared to one-time signature (OTS) schemes like Winternitz, FTS schemes resist forgery even when a keypair is reused across multiple messages, with security calibrated to the `2**40` signature budget.
 
 
 #### Informal Description
 
-Here follows an informal description of the FORS FTS scheme as it is defined in FIPS-205.[^slhdsa]
+A `WL-FORS` keypair consists of a _forest_ of `WL_FORS_COUNT` (`<!-- CONST START WL_FORS_COUNT -->8<!-- CONST END WL_FORS_COUNT -->`) Merkle trees of height `WL_FORS_HEIGHT` (`<!-- CONST START WL_FORS_HEIGHT -->9<!-- CONST END WL_FORS_HEIGHT -->`), where each leaf commits to `WL_FORS_LEAF_CHAINS` (`<!-- CONST START WL_FORS_LEAF_CHAINS -->3<!-- CONST END WL_FORS_LEAF_CHAINS -->`) Winternitz hash chains: `WL_FORS_DIGITS` (`<!-- CONST START WL_FORS_DIGITS -->2<!-- CONST END WL_FORS_DIGITS -->`) base-`2**WL_FORS_CHAIN_BITS` (`32`) digit chains plus one unary checksum chain of length `WL_FORS_CHECKSUM_MAX + 1` (`63`).
+The `WL-FORS` public key is the `T_k` hash of the `WL_FORS_COUNT` Merkle roots.
 
-A FORS keypair consists of a _forest_ of merkle trees of a fixed size, where each leaf is a hash of a preimage derived by a PRF.
-We parameterize the number of merkle trees as `SPHX_FORS_COUNT`, and the height of each tree as `SPHX_FORS_HEIGHT`.
-The FORS public key is a hash of the merkle roots of the entire forest.
+When signing, `H_msg_sl` maps `(R, pk_seed, sl_root, M)` to a 32-byte digest from which `slh_dsa_digest_message` takes the leading `WL_FORS_DIGEST_SIZE` (`<!-- CONST START WL_FORS_DIGEST_SIZE -->19<!-- CONST END WL_FORS_DIGEST_SIZE -->`) bytes for `WL-FORS` (followed by the tree-index and leaf-index bytes).
+Those `19` bytes are parsed into `WL_FORS_COUNT` `WL_FORS_TREE_BITS`-bit (`<!-- CONST START WL_FORS_TREE_BITS -->19<!-- CONST END WL_FORS_TREE_BITS -->`-bit) chunks: each chunk supplies a `WL_FORS_HEIGHT`-bit (`9`-bit) leaf index and `WL_FORS_DIGITS * WL_FORS_CHAIN_BITS` (`10`) leaf-value bits (`2` base-`32` digits `d_0, d_1`), fixing the unary checksum position `WL_FORS_CHECKSUM_MAX - (d_0 + d_1)`.
+For each tree, the signer reveals the `WL_FORS_LEAF_CHAINS` intermediate chain nodes at positions `(d_0, d_1, checksum)` together with the `WL_FORS_HEIGHT`-node Merkle authentication path.
+Because the remaining steps across the `3` chains always sum to `WL_FORS_CHECKSUM_MAX` (`62`), every `WL-FORS` leaf verification executes a constant number of hash-chain steps, and opening a leaf on one digit vector does not expose arbitrary other digit vectors at that leaf.
 
-When signing, a message and randomizer `R` are mapped via a hash to a set of `SPHX_FORS_COUNT` integer indexes, of `SPHX_FORS_HEIGHT` bits each.
-Each index identifies a specific preimage from each merkle tree which the signer must reveal, along with a merkle authentication path.
-The verifier uses the preimages and merkle paths to recompute the roots of each tree, and finally recomputes the FORS public key to verify the signature.
+Each signature reveals one leaf opening in each Merkle tree in the forest.
+Over the course of many signatures, the signer may reuse leaves that have already been opened in prior signatures, because some messages may map to intersecting index-sets.
 
-<img src="img/fors.svg" alt="Example of a toy FORS keypair">
-
-<sup>This diagram illustrates a toy FORS keypair with Merkle trees of height 2. Each of the `k` 2-bit integers from the message selects one leaf in its tree.</sup>
-
-Each signature reveals one of the preimages in each merkle tree in the forest.
-Over the course of many signatures, the signer may reuse preimages that have already been revealed in prior signatures, because some messages may map to intersecting index-sets.
-
-Unless he has an efficient way to find preimages, an adversary must hope the signer publishes signatures that admit a forgery by mixing and matching preimages from prior signatures.
-The adversary _cannot_ control which index-sets the victim signs, and so he cannot trick the signer into exposing specific preimages, even if the adversary can query the signer for arbitrary signatures.
+Unless he has an efficient way to invert hash chains, an adversary must hope the signer publishes signatures that admit a forgery by mixing and matching revealed leaf openings from prior signatures.
+The adversary _cannot_ control which index-sets the victim signs, and so he cannot trick the signer into exposing specific leaf openings, even if the adversary can query the signer for arbitrary signatures.
 
 However, the adversary _may_ grind to find a message-randomizer pair which maps to an index-set that is a _subset_ of the index-sets signed previously, which would admit a forgery.
 The probability that this occurs with a randomly sampled index-set can be made arbitrarily low by using more and taller trees, or by reducing the limit on the number of signatures the signer is expected to produce.
 This is formalized as the security notion of _interleaved target-subset resilience._[^sphincs+]
 
 
-### FORS Algorithms
+### WL-FORS Algorithms
 
-The following sections describe the algorithms needed for FORS key-generation, signing, and verification.
+The following sections describe the algorithms needed for WL-FORS key-generation, signing, and verification.
+
+#### `wl_fors_chain_iter(...)`
+
+<!-- DOC START wl_fors_chain_iter -->
+The WL-FORS leaf chain iteration function. Iterates a Winternitz leaf chain (either a digit
+chain or the unary checksum chain) from index `start` to `stop`.
+
+- Inputs:
+  - `node`: a 16-byte hash.
+  - `start`: a 32-bit unsigned integer, the index of `node` in its leaf chain.
+  - `stop`: a 32-bit unsigned integer, the target chain index, at least `start` and at most
+    `WL_FORS_CHECKSUM_MAX`.
+  - `pk_seed`: a 16-byte public seed.
+  - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
+  - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the WL-FORS keypair.
+  - `leaf_index`: a 32-bit unsigned integer, the forest-wide leaf index in
+    `[0, WL_FORS_COUNT * 2**WL_FORS_HEIGHT)`.
+  - `chain_index`: an 8-bit unsigned integer in `[0, WL_FORS_LEAF_CHAINS)`.
+- Output:
+  - a 16-byte hash at index `stop`.
+
+This function is only used in the stateless path, and by both the signer and the verifier.
+
+```py
+def wl_fors_chain_iter(
+    node: Bytes[16],
+    start: UInt32,
+    stop: UInt32,
+    pk_seed: Bytes[16],
+    layer: UInt8,
+    tree_address: UInt64,
+    keypair_index: UInt32,
+    leaf_index: UInt32,
+    chain_index: UInt8,
+) -> Bytes[16]:
+  assert chain_index < WL_FORS_LEAF_CHAINS
+  assert start <= stop <= WL_FORS_CHAIN_STOPS[chain_index]
+
+  for j in range(start, stop):
+    node = F(
+      pk_seed,
+      WlForsChain(layer, tree_address, keypair_index, leaf_index, chain_index, j),
+      node,
+    )
+  return node
+```
+<!-- DOC END wl_fors_chain_iter -->
 
 
-#### `fors_sk_gen(...)`
+#### `wl_fors_digest_to_queries(...)`
 
-<!-- DOC START fors_sk_gen -->
-The FORS secret preimage generation function. Generates the secret 16-byte preimage of the FORS
-leaf at forest-wide index `node_index`, for the FORS keypair at `keypair_index` in the XMSS tree
-at `layer` and `tree_address`.
+<!-- DOC START wl_fors_digest_to_queries -->
+Parses a `WL_FORS_DIGEST_SIZE`-byte digest into `WL_FORS_COUNT` per-tree queries, each
+consisting of a forest-wide leaf index `i * 2**WL_FORS_HEIGHT + leaf_offset` and the
+`WL_FORS_LEAF_CHAINS` chain positions (`WL_FORS_DIGITS` digits in `[0, 2**WL_FORS_CHAIN_BITS)`
+followed by the unary checksum position `WL_FORS_CHECKSUM_MAX - sum(digits)`).
+
+- Inputs:
+  - `message_digest`: a `WL_FORS_DIGEST_SIZE`-byte message digest.
+- Output:
+  - a list of `WL_FORS_COUNT` `(tree_index, chain_steps)` pairs.
+
+This function is only used in the stateless path, and by both the signer and the verifier.
+
+```py
+def wl_fors_digest_to_queries(
+    message_digest: Bytes[WL_FORS_DIGEST_SIZE],
+) -> list[tuple[UInt32, Array[UInt16, WL_FORS_LEAF_CHAINS]]]:
+  chunks = base_2b(message_digest, WL_FORS_TREE_BITS, WL_FORS_COUNT)
+  digit_bits = WL_FORS_DIGITS * WL_FORS_CHAIN_BITS
+  digit_radix = 2**WL_FORS_CHAIN_BITS
+  queries: list[tuple[UInt32, Array[UInt16, WL_FORS_LEAF_CHAINS]]] = []
+  for i, chunk in enumerate(chunks):
+    leaf_offset = chunk >> digit_bits
+    tree_index = i * 2**WL_FORS_HEIGHT + leaf_offset
+    digits = [
+      (chunk >> (WL_FORS_CHAIN_BITS * (WL_FORS_DIGITS - 1 - d))) % digit_radix
+      for d in range(WL_FORS_DIGITS)
+    ]
+    checksum_step = WL_FORS_CHECKSUM_MAX - sum(digits)
+    queries.append((tree_index, digits + [checksum_step]))
+  return queries
+```
+<!-- DOC END wl_fors_digest_to_queries -->
+
+
+#### `wl_fors_sk_gen(...)`
+
+<!-- DOC START wl_fors_sk_gen -->
+The WL-FORS secret chain-start generation function. Generates the secret 16-byte starting node
+of chain `chain_index` in the leaf at forest-wide index `leaf_index`, for the WL-FORS keypair
+at `keypair_index` in the XMSS tree at `layer` and `tree_address`.
 
 - Inputs:
   - `sk_seed`: a 16-byte secret.
   - `pk_seed`: a 16-byte public seed.
   - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
   - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
-  - `keypair_index`: a 32-bit unsigned integer, the index of the FORS keypair.
-  - `node_index`: a 32-bit unsigned integer, a forest-wide leaf index in `[0, SPHX_FORS_COUNT * 2**SPHX_FORS_HEIGHT)`.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the WL-FORS keypair.
+  - `leaf_index`: a 32-bit unsigned integer, a forest-wide leaf index in
+    `[0, WL_FORS_COUNT * 2**WL_FORS_HEIGHT)`.
+  - `chain_index`: an 8-bit unsigned integer in `[0, WL_FORS_LEAF_CHAINS)`.
 - Output:
-  - a 16-byte preimage.
+  - a 16-byte secret chain starting value.
 
 This function is only used in the stateless path, and only by the signer.
 
-Note the `node_index` of a FORS leaf or node is _indexed across the entire forest,_ not just
-within a single tree. The index of leaf `l` in tree `t` is `t * 2**SPHX_FORS_HEIGHT + l`.
-
-Corresponds to SLH-DSA Algorithm 14[^slhdsa].
-
 ```py
-def fors_sk_gen(
+def wl_fors_sk_gen(
     sk_seed: Bytes[16],
     pk_seed: Bytes[16],
     layer: UInt8,
     tree_address: UInt64,
     keypair_index: UInt32,
-    node_index: UInt32,
+    leaf_index: UInt32,
+    chain_index: UInt8,
 ) -> Bytes[16]:
-  return PRF(pk_seed, sk_seed, ForsPrf(layer, tree_address, keypair_index, node_index))
+  return PRF(pk_seed, sk_seed, WlForsPrf(layer, tree_address, keypair_index, leaf_index, chain_index))
 ```
-<!-- DOC END fors_sk_gen -->
+<!-- DOC END wl_fors_sk_gen -->
 
 
-#### `fors_node(...)`
+#### `wl_fors_leaf_gen(...)`
 
-<!-- DOC START fors_node -->
-The FORS internal node computation function. Recursively computes the FORS node at the forest-wide
-`node_index` and `node_height`, for the FORS keypair at `keypair_index` in the XMSS tree at
-`layer` and `tree_address`.
+<!-- DOC START wl_fors_leaf_gen -->
+Computes the 16-byte WL-FORS leaf hash at forest-wide `leaf_index` by iterating all
+`WL_FORS_DIGITS` digit chains to `2**WL_FORS_CHAIN_BITS - 1` and the unary checksum chain to
+`WL_FORS_CHECKSUM_MAX`, then compressing the tips with `T_wlfors_leaf`.
+
+- Inputs:
+  - `sk_seed`: a 16-byte secret.
+  - `pk_seed`: a 16-byte public seed.
+  - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
+  - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the WL-FORS keypair.
+  - `leaf_index`: a 32-bit unsigned integer, a forest-wide leaf index.
+- Output:
+  - a 16-byte WL-FORS leaf hash.
+
+This function is only used in the stateless path, and only by the signer.
+
+```py
+def wl_fors_leaf_gen(
+    sk_seed: Bytes[16],
+    pk_seed: Bytes[16],
+    layer: UInt8,
+    tree_address: UInt64,
+    keypair_index: UInt32,
+    leaf_index: UInt32,
+) -> Bytes[16]:
+  tips = [b''] * WL_FORS_LEAF_CHAINS
+  for c in range(WL_FORS_LEAF_CHAINS):
+    sk = wl_fors_sk_gen(sk_seed, pk_seed, layer, tree_address, keypair_index, leaf_index, c)
+    tips[c] = wl_fors_chain_iter(
+      sk, 0, WL_FORS_CHAIN_STOPS[c], pk_seed, layer, tree_address, keypair_index, leaf_index, c
+    )
+  return T_wlfors_leaf(
+    pk_seed, WlForsLeaf(layer, tree_address, keypair_index, leaf_index), concat(tips)
+  )
+```
+<!-- DOC END wl_fors_leaf_gen -->
+
+
+#### `wl_fors_node(...)`
+
+<!-- DOC START wl_fors_node -->
+The WL-FORS internal node computation function. Recursively computes the WL-FORS node at the
+forest-wide `node_index` and `node_height`, for the WL-FORS keypair at `keypair_index` in the
+XMSS tree at `layer` and `tree_address`.
 
 - Inputs:
   - `sk_seed`: a 16-byte secret.
   - `node_index`: a 32-bit unsigned integer, a forest-wide node index in
-    `[0, SPHX_FORS_COUNT * 2**(SPHX_FORS_HEIGHT - node_height))`.
-  - `node_height`: a 32-bit unsigned integer, a node height in `[0, SPHX_FORS_HEIGHT]`.
+    `[0, WL_FORS_COUNT * 2**(WL_FORS_HEIGHT - node_height))`.
+  - `node_height`: a 32-bit unsigned integer, a node height in `[0, WL_FORS_HEIGHT]`.
   - `pk_seed`: a 16-byte public seed.
   - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
   - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
-  - `keypair_index`: a 32-bit unsigned integer, the index of the FORS keypair.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the WL-FORS keypair.
 - Output:
-  - a 16-byte FORS node hash.
+  - a 16-byte WL-FORS node hash.
 
 This function is only used in the stateless path, and only by the signer.
 
-Note the `node_index` of a FORS leaf or node is _indexed across the entire forest,_ not just
-within a single tree. The index of node `l` in tree `t` at height `h` is
-`t * 2**(SPHX_FORS_HEIGHT - h) + l`.
-
-Corresponds to SLH-DSA Algorithm 15[^slhdsa].
-
 ```py
-def fors_node(
+def wl_fors_node(
     sk_seed: Bytes[16],
     node_index: UInt32,
     node_height: UInt32,
@@ -2657,124 +2865,137 @@ def fors_node(
     tree_address: UInt64,
     keypair_index: UInt32,
 ) -> Bytes[16]:
-  assert node_height <= SPHX_FORS_HEIGHT
-  assert node_index < SPHX_FORS_COUNT * 2**(SPHX_FORS_HEIGHT - node_height)
+  assert node_height <= WL_FORS_HEIGHT
+  assert node_index < WL_FORS_COUNT * 2**(WL_FORS_HEIGHT - node_height)
 
   if node_height == 0:
-    preimage = fors_sk_gen(
-      sk_seed, pk_seed, layer, tree_address, keypair_index, node_index
-    )
-    leaf = ForsTree(layer, tree_address, keypair_index, 0, node_index)
-    return F(pk_seed, leaf, preimage)
+    return wl_fors_leaf_gen(sk_seed, pk_seed, layer, tree_address, keypair_index, node_index)
 
   lchild_index = node_index << 1
   child_height = node_height - 1
-  lchild = fors_node(
+  lchild = wl_fors_node(
     sk_seed, lchild_index, child_height, pk_seed, layer, tree_address, keypair_index
   )
-  rchild = fors_node(
+  rchild = wl_fors_node(
     sk_seed, lchild_index + 1, child_height, pk_seed, layer, tree_address, keypair_index
   )
 
-  parent = ForsTree(layer, tree_address, keypair_index, node_height, node_index)
+  parent = WlForsTree(layer, tree_address, keypair_index, node_height, node_index)
   return H(pk_seed, parent, lchild + rchild)
 ```
-<!-- DOC END fors_node -->
+<!-- DOC END wl_fors_node -->
 
 
-#### `fors_sign(...)`
+#### `wl_fors_sign(...)`
 
-<!-- DOC START fors_sign -->
-The FORS signing function. Produces a FORS signature on a `message_digest`, for the FORS keypair
-at `keypair_index` in the XMSS tree at `layer` and `tree_address`.
+<!-- DOC START wl_fors_sign -->
+The WL-FORS signing function. Produces a WL-FORS signature on a `message_digest`, for the
+WL-FORS keypair at `keypair_index` in the XMSS tree at `layer` and `tree_address`.
 
 - Inputs:
-  - `message_digest`: a `FORS_DIGEST_SIZE`-byte message digest.
+  - `message_digest`: a `WL_FORS_DIGEST_SIZE`-byte message digest.
   - `sk_seed`: a 16-byte secret.
   - `pk_seed`: a 16-byte public seed.
   - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
   - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
-  - `keypair_index`: a 32-bit unsigned integer, the index of the FORS keypair.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the WL-FORS keypair.
 - Output:
-  - a `FORS_SIGNATURE_SIZE`-byte signature.
+  - a `WL_FORS_SIGNATURE_SIZE`-byte signature.
 
 This function is only used in the stateless path, and only by the signer.
 
-Corresponds to SLH-DSA Algorithm 16[^slhdsa].
-
 ```py
-def fors_sign(
-    message_digest: Bytes[FORS_DIGEST_SIZE],
+def wl_fors_sign(
+    message_digest: Bytes[WL_FORS_DIGEST_SIZE],
     sk_seed: Bytes[16],
     pk_seed: Bytes[16],
     layer: UInt8,
     tree_address: UInt64,
     keypair_index: UInt32,
-) -> Bytes[FORS_SIGNATURE_SIZE]:
-  sig = [b''] * SPHX_FORS_COUNT
-  index_set = base_2b(message_digest, SPHX_FORS_HEIGHT, SPHX_FORS_COUNT)
-  for i in range(SPHX_FORS_COUNT):
-    tree_index = i * 2**SPHX_FORS_HEIGHT + index_set[i]
-    preimage = fors_sk_gen(sk_seed, pk_seed, layer, tree_address, keypair_index, tree_index)
-    auth_path = [b''] * SPHX_FORS_HEIGHT
-    for j in range(SPHX_FORS_HEIGHT):
+) -> Bytes[WL_FORS_SIGNATURE_SIZE]:
+  # Each of the `WL_FORS_COUNT` tree signatures serializes the `WL_FORS_LEAF_CHAINS` revealed
+  # chain values (two digit chains followed by the unary checksum chain) before the
+  # `WL_FORS_HEIGHT` Merkle authentication siblings ordered from leaf level to tree root.
+  sig = [b''] * WL_FORS_COUNT
+  queries = wl_fors_digest_to_queries(message_digest)
+  for i, (tree_index, chain_steps) in enumerate(queries):
+    revealed = [b''] * WL_FORS_LEAF_CHAINS
+    for c, step in enumerate(chain_steps):
+      sk = wl_fors_sk_gen(sk_seed, pk_seed, layer, tree_address, keypair_index, tree_index, c)
+      revealed[c] = wl_fors_chain_iter(
+        sk, 0, step, pk_seed, layer, tree_address, keypair_index, tree_index, c
+      )
+
+    # Flip bit `j` of the forest-wide `tree_index` to address the sibling subtree at height `j`.
+    auth_path = [b''] * WL_FORS_HEIGHT
+    for j in range(WL_FORS_HEIGHT):
       sibling_index = (tree_index >> j) ^ 1
-      auth_path[j] = fors_node(
+      auth_path[j] = wl_fors_node(
         sk_seed, sibling_index, j, pk_seed, layer, tree_address, keypair_index
       )
-    sig[i] = preimage + concat(auth_path)
+    sig[i] = concat(revealed) + concat(auth_path)
   return concat(sig)
 ```
-<!-- DOC END fors_sign -->
+<!-- DOC END wl_fors_sign -->
 
 
-#### `fors_pubkey_from_sig(...)`
+#### `wl_fors_pubkey_from_sig(...)`
 
-<!-- DOC START fors_pubkey_from_sig -->
-The FORS verification function. Recovers a FORS public key from a `signature` on a
-`message_digest`, for the FORS keypair at `keypair_index` in the XMSS tree at
-`layer` and `tree_address`.
+<!-- DOC START wl_fors_pubkey_from_sig -->
+The WL-FORS verification function. Recovers a WL-FORS public key from a `signature` on a
+`message_digest`, for the WL-FORS keypair at `keypair_index` in the XMSS tree at `layer` and
+`tree_address`.
 
 - Inputs:
-  - `signature`: a `FORS_SIGNATURE_SIZE`-byte signature.
-  - `message_digest`: a `FORS_DIGEST_SIZE`-byte message digest.
+  - `signature`: a `WL_FORS_SIGNATURE_SIZE`-byte signature.
+  - `message_digest`: a `WL_FORS_DIGEST_SIZE`-byte message digest.
   - `pk_seed`: a 16-byte public seed.
   - `layer`: an 8-bit unsigned integer, the hypertree layer of the XMSS tree.
   - `tree_address`: a 64-bit unsigned integer, the index of the XMSS tree in its layer.
-  - `keypair_index`: a 32-bit unsigned integer, the index of the FORS keypair.
+  - `keypair_index`: a 32-bit unsigned integer, the index of the WL-FORS keypair.
 - Output:
-  - a 16-byte hash representing the FORS public key.
+  - a 16-byte hash representing the WL-FORS public key.
 
 This function is only used in the stateless path, and by both the signer and the verifier.
 
-Corresponds to SLH-DSA Algorithm 17[^slhdsa].
-
 ```py
-def fors_pubkey_from_sig(
-    signature: Bytes[FORS_SIGNATURE_SIZE],
-    message_digest: Bytes[FORS_DIGEST_SIZE],
+def wl_fors_pubkey_from_sig(
+    signature: Bytes[WL_FORS_SIGNATURE_SIZE],
+    message_digest: Bytes[WL_FORS_DIGEST_SIZE],
     pk_seed: Bytes[16],
     layer: UInt8,
     tree_address: UInt64,
     keypair_index: UInt32,
 ) -> Bytes[16]:
-  index_set = base_2b(message_digest, SPHX_FORS_HEIGHT, SPHX_FORS_COUNT)
+  queries = wl_fors_digest_to_queries(message_digest)
+  tree_sig_size = WL_FORS_SIGNATURE_SIZE // WL_FORS_COUNT
 
-  roots = [b''] * SPHX_FORS_COUNT
-  for i in range(SPHX_FORS_COUNT):
-    signature_offset = i * 16 * (SPHX_FORS_HEIGHT + 1)
-    preimage = signature[signature_offset : signature_offset+16]
-    tree_index = i * 2**SPHX_FORS_HEIGHT + index_set[i]
+  roots = [b''] * WL_FORS_COUNT
+  for i, (tree_index, chain_steps) in enumerate(queries):
+    signature_offset = i * tree_sig_size
 
-    leaf = ForsTree(layer, tree_address, keypair_index, 0, tree_index)
-    node = F(pk_seed, leaf, preimage)
-    for j in range(SPHX_FORS_HEIGHT):
-      parent = ForsTree(
-        layer, tree_address, keypair_index, j + 1, tree_index >> (j + 1)
+    # Advance the `WL_FORS_LEAF_CHAINS` revealed values (digit chains then checksum chain) to
+    # their chain tips so `T_wlfors_leaf` reproduces the queried leaf commitment.
+    tips = [b''] * WL_FORS_LEAF_CHAINS
+    for c, step in enumerate(chain_steps):
+      chain_offset = signature_offset + c * 16
+      tips[c] = wl_fors_chain_iter(
+        signature[chain_offset : chain_offset + 16], step, WL_FORS_CHAIN_STOPS[c],
+        pk_seed, layer, tree_address, keypair_index, tree_index, c
       )
 
-      sibling_offset = signature_offset + 16 * (j + 1)
-      sibling = signature[sibling_offset : sibling_offset+16]
+    node = T_wlfors_leaf(
+      pk_seed, WlForsLeaf(layer, tree_address, keypair_index, tree_index), concat(tips)
+    )
+    # Walk the `WL_FORS_HEIGHT` authentication siblings that immediately follow the chain values.
+    # Because `tree_index = i * 2**WL_FORS_HEIGHT + leaf_idx` shifts `i` above bit `WL_FORS_HEIGHT`,
+    # bit `j` of `tree_index` equals bit `j` of `leaf_idx` and determines left/right child order.
+    for j in range(WL_FORS_HEIGHT):
+      parent = WlForsTree(
+        layer, tree_address, keypair_index, j + 1, tree_index >> (j + 1)
+      )
+      sibling_offset = signature_offset + 16 * (WL_FORS_LEAF_CHAINS + j)
+      sibling = signature[sibling_offset : sibling_offset + 16]
 
       if (tree_index >> j) % 2 == 1:
         node = H(pk_seed, parent, sibling + node)
@@ -2782,32 +3003,32 @@ def fors_pubkey_from_sig(
         node = H(pk_seed, parent, node + sibling)
     roots[i] = node
 
-  return T_k(pk_seed, ForsRoots(layer, tree_address, keypair_index), concat(roots))
+  return T_k(pk_seed, WlForsRoots(layer, tree_address, keypair_index), concat(roots))
 ```
-<!-- DOC END fors_pubkey_from_sig -->
+<!-- DOC END wl_fors_pubkey_from_sig -->
 
 
-### SLH-DSA
+### Stateless SHRINCS (WL-FORS + WOTS+C Hypertree)
 
-The stateless signing path of SHRINCS uses the _StateLess Hash-based Digital Signature Algorithm_ (SLH-DSA) defined in FIPS-205[^slhdsa] with a non-standard parameter set (see [Relation to SLH-DSA](#relation-to-slh-dsa)).
-In this section, we define SLH-DSA signing and verification algorithms which are byte-for-byte-compatible with the algorithms in FIPS-205[^slhdsa].
+The stateless signing path of SHRINCS adapts the SPHINCS+/SLH-DSA framework[^slhdsa] using `WL-FORS` and an asymmetric `WOTS+C` hypertree (see [Relation to SLH-DSA](#relation-to-slh-dsa)).
+The functions retain the `slh_dsa_*` naming for structural clarity, though their wire format and leaf/hypertree algorithms are specific to this construction rather than byte-compatible with FIPS-205.
 
-SLH-DSA is built out of the WOTS-TW, XMSS, and FORS subschemes already defined earlier in this document.
-In SLH-DSA, the signer uses a hypertree of XMSS trees to sign one of many possible FORS keypairs, which then signs the actual message.
-The addition of FORS makes SLH-DSA secure against a limited degree of leaf reuse, allowing us to discard state-management requirements.
+The stateless path is built out of the stateless `WOTS+C`, `XMSS`, and `WL-FORS` subschemes defined earlier in this document.
+The signer uses the asymmetric hypertree of XMSS trees to certify one of `2**SPHX_TOTAL_HEIGHT` (`2**44`) `WL-FORS` keypairs, which signs the message digest.
+The addition of `WL-FORS` makes the stateless path secure against a limited degree of leaf reuse, allowing us to discard state-management requirements.
 
-By hashing a _randomizer_ with the message, the signer randomly selects the exact position of the FORS keypair used to sign the message, in a way the verifier can reproduce.
-This ensures an adversary querying the signer for signatures cannot control which FORS keypair a signer will use, nor can they predictably control which FORS keypair to use for a forgery.
-The randomizer is sampled pseudorandomly by the signer, using the `PRF_msg_sl` hash function.
+By hashing a _randomizer_ `R` with the message, the signer randomly selects the exact position of the `WL-FORS` keypair and per-tree leaf/digit queries in a way the verifier can reproduce.
+This ensures an adversary querying the signer for signatures cannot control which `WL-FORS` keypair a signer will use, nor can they predictably control which `WL-FORS` keypair to use for a forgery.
+The randomizer is sampled pseudorandomly by the signer using `PRF_msg_sl`.
 
-The signer uses the selected FORS keypair to sign the message, and then certifies the FORS public key using a hypertree signature.
-The final SLH-DSA signature consists of:
+The signer uses the selected `WL-FORS` keypair to sign the message, and then certifies the `WL-FORS` public key using a hypertree signature.
+The final stateless signature payload consists of:
 
 - A 16-byte _randomizer_
-- A FORS signature on a message
-- A hypertree signature on the FORS public key
+- A `WL-FORS` signature on the message digest
+- An asymmetric `WOTS+C` hypertree signature certifying the `WL-FORS` public key
 
-<img src="img/slh-dsa-signature.svg" alt="SLH-DSA signature structure">
+<img src="img/slh-dsa-signature.svg" alt="Stateless signature structure">
 
 The following sections describe the algorithms used for SLH-DSA.
 
@@ -2815,8 +3036,8 @@ The following sections describe the algorithms used for SLH-DSA.
 #### `slh_dsa_digest_message(...)`
 
 <!-- DOC START slh_dsa_digest_message -->
-The SLH-DSA message hashing function. Derives the FORS message digest, bottom-layer XMSS tree
-index, and FORS keypair index from `message` under `H_msg_sl`.
+The stateless message hashing function. Derives the WL-FORS message digest, bottom-layer XMSS
+tree index, and WL-FORS keypair index from `message` under `H_msg_sl`.
 
 - Inputs:
   - `R`: a 16-byte randomizer.
@@ -2824,29 +3045,33 @@ index, and FORS keypair index from `message` under `H_msg_sl`.
   - `sl_root`: the 16-byte root hash of the stateless root tree.
   - `message`: a message of at most `2**61 - 1 - 48` bytes.
 - Outputs:
-  - a `FORS_DIGEST_SIZE`-byte message digest, ready for use by FORS.
+  - a `WL_FORS_DIGEST_SIZE`-byte message digest, ready for use by WL-FORS.
   - a 64-bit unsigned integer, a pseudorandomly selected index of a bottom-layer XMSS tree,
     in `[0, 2**SPHX_TREE_INDEX_BITS)`.
-  - a 32-bit unsigned integer, a pseudorandomly selected index of a FORS key within an XMSS
-    tree, in `[0, 2**SPHX_XMSS_HEIGHT)`.
+  - a 32-bit unsigned integer, a pseudorandomly selected index of a WL-FORS key within an XMSS
+    tree, in `[0, 2**SPHX_BOTTOM_XMSS_HEIGHT)`.
 
 This function is only used in the stateless path, and by both the signer and the verifier.
 
 ```py
 def slh_dsa_digest_message(
     R: Bytes[16], pk_seed: Bytes[16], sl_root: Bytes[16], message: Bytes[:2**61 - 1 - 48]
-) -> tuple[Bytes[FORS_DIGEST_SIZE], UInt64, UInt32]:
+) -> tuple[Bytes[WL_FORS_DIGEST_SIZE], UInt64, UInt32]:
   digest = H_msg_sl(R, pk_seed, sl_root, message)
 
-  fors_digest = digest[:FORS_DIGEST_SIZE]
+  wl_fors_digest = digest[:WL_FORS_DIGEST_SIZE]
 
-  tree_index_digest = digest[FORS_DIGEST_SIZE : FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE]
+  tree_index_digest = digest[
+    WL_FORS_DIGEST_SIZE : WL_FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE
+  ]
 
-  leaf_index_digest = digest[FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE : SPHX_DIGEST_PREFIX_SIZE]
+  leaf_index_digest = digest[
+    WL_FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE : SPHX_DIGEST_PREFIX_SIZE
+  ]
 
   tree_index = from_bytes(tree_index_digest) % (2**SPHX_TREE_INDEX_BITS)
-  leaf_index = from_bytes(leaf_index_digest) % (2**SPHX_XMSS_HEIGHT)
-  return (fors_digest, tree_index, leaf_index)
+  leaf_index = from_bytes(leaf_index_digest) % (2**SPHX_BOTTOM_XMSS_HEIGHT)
+  return (wl_fors_digest, tree_index, leaf_index)
 ```
 <!-- DOC END slh_dsa_digest_message -->
 
@@ -2854,15 +3079,15 @@ def slh_dsa_digest_message(
 #### `slh_dsa_sign(...)`
 
 <!-- DOC START slh_dsa_sign -->
-The SLH-DSA signing function. Signs `message` with `sk_seed`, prepending the context `ctx`;
+The stateless signing function. Signs `message` with `sk_seed`, prepending the context `ctx`;
 uses `pk_seed` as the public seed, derives the randomizer from `sk_prf`/`opt_rand`, and binds the
 signature to `sl_root`. Verifiers must use `slh_dsa_verify` with the same `ctx`.
 
 When `opt_rand` is `None`, the algorithm uses `pk_seed` in its place, resulting in the
-_deterministic variant_ of SLH-DSA.
+_deterministic variant_.
 
-The resulting signature is composed of (1) a randomizer, (2) a FORS signature, and (3) a
-hypertree signature, all concatenated together.
+The resulting signature is composed of (1) a randomizer, (2) a WL-FORS signature, and (3) an
+asymmetric WOTS+C hypertree signature, all concatenated together.
 
 - Inputs:
   - `message`: a message of at most `2**61 - 1 - 64 - 16 - 2 - 255` bytes.
@@ -2873,11 +3098,9 @@ hypertree signature, all concatenated together.
   - `sl_root`: the 16-byte root hash of the stateless root tree.
   - `opt_rand`: 16 bytes of additional randomness, or `None` for deterministic signing.
 - Output:
-  - a `SPHX_SIGNATURE_SIZE`-byte signature.
+  - a `SPHX_SIGNATURE_SIZE`-byte signature, or `Err(WotsCGrindExhausted())`.
 
 This function is only used in the stateless path, and only by the signer.
-
-Corresponds to SLH-DSA Algorithm 22[^slhdsa].
 
 ```py
 def slh_dsa_sign(
@@ -2888,22 +3111,26 @@ def slh_dsa_sign(
     pk_seed: Bytes[16],
     sl_root: Bytes[16],
     opt_rand: Optional[Bytes[16]],
-) -> Bytes[SPHX_SIGNATURE_SIZE]:
+) -> Result[Bytes[SPHX_SIGNATURE_SIZE], WotsCGrindExhausted]:
   contextualized_msg = to_bytes(0, 1) + to_bytes(len(ctx), 1) + ctx + message
 
   if opt_rand is None:
     opt_rand = pk_seed # deterministic mode
 
   R = PRF_msg_sl(sk_prf, opt_rand, contextualized_msg)
-  fors_digest, tree_index, leaf_index = slh_dsa_digest_message(R, pk_seed, sl_root, contextualized_msg)
-
-  fors_signature = fors_sign(fors_digest, sk_seed, pk_seed, 0, tree_index, leaf_index)
-  fors_pubkey = fors_pubkey_from_sig(
-    fors_signature, fors_digest, pk_seed, 0, tree_index, leaf_index
+  wl_fors_digest, tree_index, leaf_index = slh_dsa_digest_message(
+    R, pk_seed, sl_root, contextualized_msg
   )
-  hypertree_signature = hypertree_sign(fors_pubkey, sk_seed, pk_seed, tree_index, leaf_index)
 
-  return R + fors_signature + hypertree_signature
+  wl_fors_signature = wl_fors_sign(wl_fors_digest, sk_seed, pk_seed, 0, tree_index, leaf_index)
+  wl_fors_pubkey = wl_fors_pubkey_from_sig(
+    wl_fors_signature, wl_fors_digest, pk_seed, 0, tree_index, leaf_index
+  )
+  hypertree_signature = hypertree_sign(wl_fors_pubkey, sk_seed, pk_seed, tree_index, leaf_index)
+  if isinstance(hypertree_signature, Err):
+    return hypertree_signature
+
+  return R + wl_fors_signature + hypertree_signature
 ```
 <!-- DOC END slh_dsa_sign -->
 
@@ -2911,7 +3138,7 @@ def slh_dsa_sign(
 #### `slh_dsa_verify(...)`
 
 <!-- DOC START slh_dsa_verify -->
-The SLH-DSA verification function. Recovers the root-tree root from a `signature` on `message`
+The stateless verification function. Recovers the root-tree root from a `signature` on `message`
 (with context `ctx`) and checks it against `sl_root`. Signatures must be produced via
 `slh_dsa_sign` with the same `ctx`.
 
@@ -2927,8 +3154,6 @@ The SLH-DSA verification function. Recovers the root-tree root from a `signature
 
 This function is only used in the stateless path, and only by the verifier.
 
-Corresponds to SLH-DSA Algorithm 24[^slhdsa].
-
 ```py
 def slh_dsa_verify(
     message: Bytes[:2**61 - 1 - 48 - 2 - 255],
@@ -2943,15 +3168,17 @@ def slh_dsa_verify(
   contextualized_msg = to_bytes(0, 1) + to_bytes(len(ctx), 1) + ctx + message
 
   R = signature[0:16]
-  fors_signature = signature[16 : 16 + FORS_SIGNATURE_SIZE]
-  hypertree_signature = signature[16 + FORS_SIGNATURE_SIZE : SPHX_SIGNATURE_SIZE]
+  wl_fors_signature = signature[16 : 16 + WL_FORS_SIGNATURE_SIZE]
+  hypertree_signature = signature[16 + WL_FORS_SIGNATURE_SIZE : SPHX_SIGNATURE_SIZE]
 
-  fors_digest, tree_index, leaf_index = slh_dsa_digest_message(R, pk_seed, sl_root, contextualized_msg)
-
-  fors_pubkey = fors_pubkey_from_sig(
-    fors_signature, fors_digest, pk_seed, 0, tree_index, leaf_index
+  wl_fors_digest, tree_index, leaf_index = slh_dsa_digest_message(
+    R, pk_seed, sl_root, contextualized_msg
   )
-  return hypertree_verify(fors_pubkey, hypertree_signature, pk_seed, tree_index, leaf_index, sl_root)
+
+  wl_fors_pubkey = wl_fors_pubkey_from_sig(
+    wl_fors_signature, wl_fors_digest, pk_seed, 0, tree_index, leaf_index
+  )
+  return hypertree_verify(wl_fors_pubkey, hypertree_signature, pk_seed, tree_index, leaf_index, sl_root)
 ```
 <!-- DOC END slh_dsa_verify -->
 
@@ -2959,7 +3186,7 @@ def slh_dsa_verify(
 
 Above we have defined all the prerequisite building blocks of the SHRINCS scheme, and we are ready to define the high-level stateful and stateless key-generation, signing, and verification algorithms of SHRINCS.
 
-As described earlier in the [overview](#overview), SHRINCS combines FXMSS (stateful) and SLH-DSA (stateless) into a single unified signature scheme.
+As described earlier in the [overview](#overview), SHRINCS combines FXMSS (stateful) and the SPHINCS+-style `WL-FORS` + `WOTS+C` hypertree (stateless) into a single unified signature scheme.
 The stateful path admits very compact and efficient signatures, while the stateless path allows signers to retain signing capability even if state has been lost or corrupted.
 
 #### SHRINCS Keys
@@ -2977,7 +3204,7 @@ Once both roots are generated, the caller combines them with `pk_seed` to form t
 shrincs_pubkey = pk_seed + sl_root + sf_root
 ```
 
-This encoding is chosen such that slicing off the last 16 bytes (`sf_root`) yields the public key produced by the SLH-DSA key-generation algorithm with the non-standard parameter set used by the stateless component.
+This encoding is chosen such that slicing off the last 16 bytes (`sf_root`) yields the 32-byte public key (`pk_seed + sl_root`) of the stateless `WL-FORS` + `WOTS+C` hypertree component.
 
 The SHRINCS secret key is encoded as:
 
@@ -3079,8 +3306,8 @@ and the stateful tree `sf_structure`.
   - a pair consisting of an 82-byte SHRINCS secret key and a 48-byte SHRINCS public key,
     or `Err(InvalidFxmssStructure())`.
 
-This function returns `Err(InvalidFxmssStructure())` for an unknown FXMSS shape, a balanced
-FXMSS tree depth above `BXMSS_MAX_DEPTH`, or a depth of zero (balanced or unbalanced).
+This function returns `Err(InvalidFxmssStructure())` for an unknown FXMSS shape, a depth of zero,
+a depth above `FXMSS_HEIGHT`, or a balanced FXMSS tree depth above `BXMSS_MAX_DEPTH`.
 
 > [!WARNING]
 > The `sf_structure` argument, consisting of a shape byte followed by a depth byte `d`, must come
@@ -3096,7 +3323,7 @@ def shrincs_keygen(
   tree_shape, tree_depth = sf_structure
   if tree_shape != FXMSS_SHAPE_UNBALANCED and tree_shape != FXMSS_SHAPE_BALANCED:
     return Err(InvalidFxmssStructure())
-  if tree_depth == 0:
+  if tree_depth == 0 or tree_depth > FXMSS_HEIGHT:
     return Err(InvalidFxmssStructure())
   if tree_shape == FXMSS_SHAPE_BALANCED and tree_depth > BXMSS_MAX_DEPTH:
     return Err(InvalidFxmssStructure())
@@ -3105,7 +3332,7 @@ def shrincs_keygen(
   sk_prf  = seed[16:32]
   pk_seed = seed[32:48]
 
-  sl_root = xmss_node(sk_seed, 0, SPHX_XMSS_HEIGHT, pk_seed, SPHX_LAYER_COUNT - 1, 0)
+  sl_root = xmss_node(sk_seed, 0, SPHX_TOP_XMSS_HEIGHT, pk_seed, SPHX_LAYER_COUNT - 1, 0)
   sf_root = fxmss_node(sk_seed, 0, FXMSS_HEIGHT, pk_seed, tree_shape, tree_depth)
 
   shrincs_seckey = sk_seed + sk_prf + pk_seed + sl_root + sf_structure + sf_root
@@ -3161,7 +3388,7 @@ def shrincs_sf_leaf_select(
 
   assert tree_shape == FXMSS_SHAPE_UNBALANCED or tree_shape == FXMSS_SHAPE_BALANCED
   assert tree_shape != FXMSS_SHAPE_BALANCED or tree_depth <= BXMSS_MAX_DEPTH
-  assert tree_depth != 0
+  assert 0 < tree_depth <= FXMSS_HEIGHT
 
   if state_ctr is None:
     return None
@@ -3244,7 +3471,7 @@ def shrincs_sign(
   tree_shape, tree_depth = sf_structure
   if tree_shape != FXMSS_SHAPE_UNBALANCED and tree_shape != FXMSS_SHAPE_BALANCED:
     return Err(InvalidFxmssStructure())
-  if tree_depth == 0:
+  if tree_depth == 0 or tree_depth > FXMSS_HEIGHT:
     return Err(InvalidFxmssStructure())
   if tree_shape == FXMSS_SHAPE_BALANCED and tree_depth > BXMSS_MAX_DEPTH:
     return Err(InvalidFxmssStructure())
@@ -3254,7 +3481,10 @@ def shrincs_sign(
   # Stateless signing path.
   if leaf_position is None:
     # Bind the stateless signature to the stateful keypair.
-    return to_bytes(FXMSS_HEIGHT, 1) + slh_dsa_sign(sf_root + message, ctx, sk_seed, sk_prf, pk_seed, sl_root, opt_rand)
+    sl_signature = slh_dsa_sign(sf_root + message, ctx, sk_seed, sk_prf, pk_seed, sl_root, opt_rand)
+    if isinstance(sl_signature, Err):
+      return sl_signature
+    return to_bytes(FXMSS_HEIGHT, 1) + sl_signature
 
   # Stateful signing path.
   leaf_index, leaf_height = leaf_position
@@ -3377,8 +3607,7 @@ def shrincs_verify(
 
     return root == sf_root
 
-  # An indicator above FXMSS_HEIGHT, not a valid SHRINCS signature.
-  # Unreachable when FXMSS_HEIGHT == 255, but kept for consistency.
+  # Reject indicators above FXMSS_HEIGHT (233..255).
   else:
     return False
 ```
@@ -3402,7 +3631,7 @@ Real-world implementations may treat `shrincs_sign`, `fxmss_sign`, `wots_c_sign`
 
 ### Computation Faults
 
-As in SLH-DSA, a computation fault during stateless signing can cause a WOTS-TW key in the hypertree to sign two different values, which can enable forgeries.[^grafting][^sphincs-faults]
+As in SLH-DSA, a computation fault during stateless signing can cause a stateless `WOTS+C` key in the hypertree to sign two different values, which can enable forgeries.[^grafting][^sphincs-faults]
 A signature produced under such a fault can still pass verification, so verifying a signature before releasing it does not detect the fault.
 Passing random `opt_rand` to `shrincs_sign` does not prevent this either.
 Implementations on hardware where faults are a concern MUST use fault countermeasures, such as computing intermediate XMSS roots twice and comparing the results, or comparing them against cached copies.
@@ -3487,15 +3716,12 @@ This document is licensed under either the CC0-1.0 or MIT license, at your optio
 [^sha256x8]: The [`sphincs/sphincsplus`](https://github.com/sphincs/sphincsplus/tree/7ec789ace6874d875f4bb84cb61b81155398167e) reference-code repository includes a [vectorized SHA-256 implementation](https://github.com/sphincs/sphincsplus/blob/7ec789ace6874d875f4bb84cb61b81155398167e/sha2-avx2/sha256avx.c).
 [^vulkan]: For comparison, a 2025 benchmark of a [Vulkan implementation of SLH-DSA-SHA2-128s](https://conduition.io/code/fast-slh-dsa/#Vulkan-for-SLH-DSA) reports a signing time of 2.67 ms on a commodity RTX 3060 Ti GPU.
 [^pruning]: https://conduition.io/cryptography/hypertree-pruning/
-[^sl_param_tool]: https://blockstreamresearch.github.io/SPHINCS-Parameters/site/stateless.html
-[^sl_param_search]: https://github.com/conduition/slh-experiments/blob/d0c56b173a2b1ecacaf9222aafa6868b1b7df504/param_search.py - To recover the SHRINCS parameters from this script, run it with the following arguments: `param_search.py --max-sigs '2**40' --secbits 128 --max-verify-hashes 2800 --max-kilohashes 2200 --no-cache --max-sig-size 5800`
 [^ledger-bench]: https://youtu.be/V59OkKfATng?si=Q6MsI7VBm5NMdJWZ&t=2297
 [^trezor-bench]: https://github.com/trezor/trezor-firmware/pull/4901 and https://gist.github.com/onvej-sl/3851bdae7ae5aa1f2624ca769737ea2e
 [^merkle]: https://www.ralphmerkle.com/papers/Certified1979.pdf
 [^sphincs]: https://eprint.iacr.org/2014/795.pdf
 [^sphincs+]: https://sphincs.org/data/sphincs+-paper.pdf
 [^sphincs+c]: https://eprint.iacr.org/2022/778
-[^porsfp]: https://eprint.iacr.org/2025/2069
 [^wotsgrind]: https://gist.github.com/conduition/c19f00d9420eee009c9f33d9cd991bd6
 [^bop]: https://eprint.iacr.org/2025/1844
 [^bop-delving]: https://delvingbitcoin.org/t/bird-of-prey-2-non-malleable-schnorr-pq-signatures/2514
@@ -3505,7 +3731,7 @@ This document is licensed under either the CC0-1.0 or MIT license, at your optio
     By the birthday paradox, a generic search can find two inputs with the same 16-byte hash output after approximately 2<sup>64</sup> evaluations.
     This does not conflict with the category 1 target because SHRINCS does not rely on preventing such collisions to resist signature forgery.
 [^xmss-directional]: Can we still prove XMSS secure if we use an unstructured (directionless) tree, a la taproot? (better privacy and XMSS clients are more flexible) No. Unstructured XMSS trees would give an attacker an advantage in multi-target attacks. Say you have an XMSS tree with height two (i.e. four leaves). Let's say you reveal the two intermediate nodes in the first layer to an attacker, e.g. by signing a transaction. The hash function used to compute both of these nodes must be the same - otherwise it would not be a directionless tree - So the attacker can try preimage search on both hash function outputs at once. This doubles their chances of successfully finding a preimage. Scaled up, with more target hashes, the attacker increases their advantage even more.
-[^fxmss_node_index]: The key requirement for a valid FXMSS tree shape is that the indexes of all nodes must fit in a 32-bit unsigned integer. This means that while FXMSS trees can be up to 255 layers deep, only the leftmost 2<sup>32</sup> nodes in each layer are indexable. This provides plenty of space while maintaining a fixed max-length encoding for node indexes.
+[^fxmss_node_index]: The key requirement for a valid FXMSS tree shape is that the indexes of all nodes must fit in a 32-bit unsigned integer. This means that while FXMSS trees can be up to <!-- CONST START FXMSS_HEIGHT -->232<!-- CONST END FXMSS_HEIGHT --> layers deep, only the leftmost 2<sup>32</sup> nodes in each layer are indexable. This provides plenty of space while maintaining a fixed max-length encoding for node indexes.
 [^last_two_sigs]: The last two UXMSS leaves are both at equal depth, and so their signatures both have the same length.
 [^bip340_sha256_bench]: https://github.com/mjthatch/bip340-vs-sha256
 [^const_sum_general_formula]: When `WOTS_C_CHAIN_BITS` does not divide 128, `base_2b` pads the trailing index with `WOTS_C_CHAIN_BITS * WOTS_C_CHAIN_COUNT - 128` zero low-order bits. The formula accounts for this, so the target remains centered over the actual index distribution. When `128 % WOTS_C_CHAIN_BITS == 0`, then one may use the much simpler formula `ceildiv(WOTS_C_CHAIN_COUNT * (2**WOTS_C_CHAIN_BITS - 1), 2)`. We use the general formula for flexibility across parameter sets.

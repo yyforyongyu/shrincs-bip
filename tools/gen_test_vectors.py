@@ -29,7 +29,7 @@ KEYGEN_TEST_VEC_INPUTS = [
   KeygenVectorInput(seed=b"uxmss-5", balanced=False, depth=5),
   KeygenVectorInput(seed=b"uxmss-6", balanced=False, depth=6),
   KeygenVectorInput(seed=b"uxmss-8", balanced=False, depth=8),
-  KeygenVectorInput(seed=b"uxmss-255", balanced=False, depth=255),
+  KeygenVectorInput(seed=b"uxmss-255", balanced=False, depth=shrincs.FXMSS_HEIGHT),
 ]
 
 def generate_keygen_vectors() -> None:
@@ -77,9 +77,9 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"9808b8a20a3985fe718939c9346d8965" +
       b"d46620508f040f53774de8070795a061" +
       b"759a6b5e090187b5ec68cd47e03b7339" +
-      b"b001fdf281e15e0cdf8f43c54ebc8a96" +
+      b"9a4a75ad6c0093273f1a37d99368ff67" +
       b"0006" +
-      b"08aaad9493ab2c607c3c3addfa746b6b"
+      b"04647ae72ed04244bbfd8289f88dac53"
     ),
     state_ctr=0,
     opt_rand=None
@@ -93,9 +93,9 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"9808b8a20a3985fe718939c9346d8965" +
       b"d46620508f040f53774de8070795a061" +
       b"759a6b5e090187b5ec68cd47e03b7339" +
-      b"b001fdf281e15e0cdf8f43c54ebc8a96" +
+      b"9a4a75ad6c0093273f1a37d99368ff67" +
       b"0006" +
-      b"08aaad9493ab2c607c3c3addfa746b6b"
+      b"04647ae72ed04244bbfd8289f88dac53"
     ),
     state_ctr=2,
     opt_rand=None
@@ -109,9 +109,9 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"659f1db58b8e2d879fc3915ba778c93b" +
       b"62262cbc144bf4707d0705780ba2e2e8" +
       b"fd88bc133af444b91aa77bcd01bd27dd" +
-      b"a8750154f486a3e00a563d51d96729ad" +
+      b"88be83618d10deb8180ecfb132593f84" +
       b"0105" +
-      b"d5dab9e1d2e67006791e40f0a8e5f1a9"
+      b"28de9b786107686f4d55311b3d1deaf2"
     ),
     state_ctr=22,
     opt_rand=None
@@ -125,15 +125,15 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"9808b8a20a3985fe718939c9346d8965" +
       b"d46620508f040f53774de8070795a061" +
       b"759a6b5e090187b5ec68cd47e03b7339" +
-      b"b001fdf281e15e0cdf8f43c54ebc8a96" +
+      b"9a4a75ad6c0093273f1a37d99368ff67" +
       b"0006" +
-      b"08aaad9493ab2c607c3c3addfa746b6b"
+      b"04647ae72ed04244bbfd8289f88dac53"
     ),
     state_ctr=None,
     opt_rand=None
   ),
 
-  # UXMSS depth 255, 65th leaf: index 1 at depth 65, exceeding FXMSS_INDEX_BITS.
+  # UXMSS depth 232, 65th leaf: index 1 at depth 65, exceeding FXMSS_INDEX_BITS.
   SignVectorInput(
     message=b"hello",
     ctx=b"",
@@ -141,15 +141,15 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"da5224d25101b32ec768fe5d206ec439" +
       b"c1fd6eedad5b4f07ead77a8a36b1158b" +
       b"18c9d2e2458f0582e6c6b00c8730d32e" +
-      b"4f1e1570c8dba6513f40863fb1182bd0" +
-      b"00ff" +
-      b"3f9abe47a311611b9c19528571e21f23"
+      b"62acaa620db87714876235652ac4372a" +
+      b"00e8" +
+      b"367f823c90b0aa452ed37fc36827649b"
     ),
     state_ctr=64,
     opt_rand=None
   ),
 
-  # UXMSS depth 255, 255th leaf: index 1 at depth 255
+  # UXMSS depth 232, 232nd leaf: index 1 at depth 232
   SignVectorInput(
     message=b"hello",
     ctx=b"",
@@ -157,11 +157,11 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"da5224d25101b32ec768fe5d206ec439" +
       b"c1fd6eedad5b4f07ead77a8a36b1158b" +
       b"18c9d2e2458f0582e6c6b00c8730d32e" +
-      b"4f1e1570c8dba6513f40863fb1182bd0" +
-      b"00ff" +
-      b"3f9abe47a311611b9c19528571e21f23"
+      b"62acaa620db87714876235652ac4372a" +
+      b"00e8" +
+      b"367f823c90b0aa452ed37fc36827649b"
     ),
-    state_ctr=254,
+    state_ctr=shrincs.FXMSS_HEIGHT - 1,
     opt_rand=None
   ),
 ]

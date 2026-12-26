@@ -5,7 +5,7 @@ from typing import Any, get_args, get_type_hints
 
 from impl.shrincs import (
   LEN, UINT, SHRINCS_SL_SIGNATURE_SIZE, SPHX_SIGNATURE_SIZE,
-  shrincs_sign, wots_tw_chain_iter, wots_c_chain_iter,
+  shrincs_sign, sl_wots_c_chain_iter, wl_fors_chain_iter, wots_c_chain_iter,
 )
 
 
@@ -22,7 +22,7 @@ def find_metadata(annotation: Any, metadata_type: type) -> list[Any]:
 
 class ChainIteratorAnnotationTest(unittest.TestCase):
   def test_chain_iter_arguments_are_32_bit(self):
-    for chain_iterator in (wots_tw_chain_iter, wots_c_chain_iter):
+    for chain_iterator in (sl_wots_c_chain_iter, wl_fors_chain_iter, wots_c_chain_iter):
       with self.subTest(function=chain_iterator.__name__):
         annotations = get_type_hints(chain_iterator, include_extras=True)
         for argument in ("start", "stop"):

@@ -2,21 +2,16 @@
 # and other non-essential metadata into the specification document.
 
 from ..shrincs import *
-from .stateless_params import StatelessParameterSet
+from .stateless_params import StatelessParameterSet, wl_fors_stateless_metrics
 from .stateful_params import StatefulParameterSet
 from math import floor, log2
 
-# The stateless (SPHINCS+) parameter set, used to populate the stateless
-# performance metrics templated into the specification.
-STATELESS = StatelessParameterSet(
-  h     = SPHX_XMSS_HEIGHT * SPHX_LAYER_COUNT,
-  d     = SPHX_LAYER_COUNT,
-  a     = SPHX_FORS_HEIGHT,
-  k     = SPHX_FORS_COUNT,
-  log_w = WOTS_TW_CHAIN_BITS,
-  qs    = STATELESS_SIGNATURE_BUDGET,
-  tsec  = SHRINCS_SECURITY_BITS,
-)
+# Stateless WL-FORS + asymmetric WOTS+C hypertree compression metrics.
+(
+  STATELESS_KEYGEN_COMPRESSIONS,
+  STATELESS_SIGN_COMPRESSIONS_AVG,
+  STATELESS_VERIFY_COMPRESSIONS_MAX,
+) = wl_fors_stateless_metrics()
 
 # The stateful (WOTS+C + FXMSS) parameter set, used to populate the stateful
 # performance metrics templated into the specification.
@@ -45,18 +40,14 @@ SHRINCS_SL_SIGNATURE_SIZE_REDUCTION_PERCENT = round(
 # 200 years of blocks, assuming every block byte is a stateless signature made
 # under the same public key.
 SHRINCS_SL_SIGNATURE_BUDGET_USED_200_YEARS_PERCENT = round(
-  100 * 200 * 365 * 144 * (4_000_000 // SHRINCS_SL_SIGNATURE_SIZE) / 2**40,
+  100 * 200 * 365 * 144 * (4_000_000 // SHRINCS_SL_SIGNATURE_SIZE) / STATELESS_SIGNATURE_BUDGET,
   2
 )
 
-# Minimum SHA256 compressions needed to verify a stateless SHRINCS signature.
-STATELESS_VERIFY_COMPRESSIONS_MIN = STATELESS.verify_compressions_min()
-
-# Maximum SHA256 compressions needed to verify a stateless SHRINCS signature.
-STATELESS_VERIFY_COMPRESSIONS_MAX = STATELESS.verify_compressions_max()
-
-# SHA256 compressions per byte for the stateless verifier (worst case).
-STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX = STATELESS.verify_compressions_per_byte()
+# SHA256 compressions per byte for the stateless verifier (constant).
+STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX = round(
+  STATELESS_VERIFY_COMPRESSIONS_MAX / SHRINCS_SL_SIGNATURE_SIZE, 3
+)
 
 # Comparing stateful/stateless signature sizes.
 STATEFUL_SIG_SIZE_RATIO = round(SHRINCS_SL_SIGNATURE_SIZE / SHRINCS_SF_SIGNATURE_SIZE_MIN, 2)
@@ -74,12 +65,10 @@ STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX = STATEFUL.verify_compressions_per_byt
 # Comparison of worst-case stateful vs stateless signing performance.
 STATEFUL_VERIFY_SPEED_RATIO = round(STATELESS_VERIFY_COMPRESSIONS_MAX / STATEFUL_VERIFY_COMPRESSIONS_MAX, 2)
 
-# SHA256 compressions needed to sign with the SHRINCS stateless component.
-STATELESS_SIGN_COMPRESSIONS_AVG = STATELESS.sign_compressions_avg()
-
-# 1 - SHRINCS work / SLH-DSA work
-SHRINCS_SL_SIGN_COMPRESSIONS_REDUCTION_PERCENT = \
-  round(100 * (1 - STATELESS_SIGN_COMPRESSIONS_AVG / SLH_DSA_SHA2_128s.sign_compressions_avg()))
+# Comparison against SLH-DSA-SHA2-128s.
+SHRINCS_SL_SIGN_COMPRESSIONS_RATIO = round(
+  STATELESS_SIGN_COMPRESSIONS_AVG / SLH_DSA_SHA2_128s.sign_compressions_avg(), 2
+)
 SHRINCS_SL_VERIFY_COMPRESSIONS_REDUCTION_PERCENT = \
   round(100 * (1 - STATELESS_VERIFY_COMPRESSIONS_MAX / SLH_DSA_SHA2_128s.verify_compressions_max()))
 
@@ -91,7 +80,7 @@ WOTS_C_CONST_SUM_MESSAGES_LOG = round(log2(STATEFUL.count_target_sum_messages(WO
 # Average SHA256 compressions to sign with the SHRINCS stateful component, at
 # various UXMSS (unbalanced) / BXMSS (balanced) tree depths.
 UXMSS_31_SIGN_COMPRESSIONS_AVG  = STATEFUL.uxmss_sign_compressions(31)
-UXMSS_255_SIGN_COMPRESSIONS_AVG = STATEFUL.uxmss_sign_compressions(255)
+UXMSS_MAX_SIGN_COMPRESSIONS_AVG = STATEFUL.uxmss_sign_compressions(FXMSS_HEIGHT)
 
 BXMSS_5_SIGN_COMPRESSIONS_AVG  = STATEFUL.bxmss_sign_compressions(5)
 BXMSS_8_SIGN_COMPRESSIONS_AVG  = STATEFUL.bxmss_sign_compressions(8)
@@ -100,16 +89,13 @@ BXMSS_12_SIGN_COMPRESSIONS_AVG = STATEFUL.bxmss_sign_compressions(12)
 BXMSS_16_SIGN_COMPRESSIONS_AVG = STATEFUL.bxmss_sign_compressions(16)
 BXMSS_20_SIGN_COMPRESSIONS_AVG = STATEFUL.bxmss_sign_compressions(20)
 
-# Stateful/stateless key-generation cost of the stateless root XMSS tree.
-STATELESS_KEYGEN_COMPRESSIONS = STATELESS.keygen_compressions()
-
 # SHA256 compressions needed to generate a SHRINCS key with UXMSS/BXMSS at
 # various depths. The stateless keygen cost is added on top to describe the total
 # SHRINCS keygen cost.
 UXMSS_31_KEYGEN_COMPRESSIONS  = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.uxmss_keygen_compressions(31)
-UXMSS_255_KEYGEN_COMPRESSIONS = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.uxmss_keygen_compressions(255)
+UXMSS_MAX_KEYGEN_COMPRESSIONS = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.uxmss_keygen_compressions(FXMSS_HEIGHT)
 
-UXMSS_255_KEYGEN_COMPRESSIONS_STATEFUL_ONLY = STATEFUL.uxmss_keygen_compressions(255)
+UXMSS_MAX_KEYGEN_COMPRESSIONS_STATEFUL_ONLY = STATEFUL.uxmss_keygen_compressions(FXMSS_HEIGHT)
 
 BXMSS_5_KEYGEN_COMPRESSIONS  = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.bxmss_keygen_compressions(5)
 BXMSS_8_KEYGEN_COMPRESSIONS  = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.bxmss_keygen_compressions(8)

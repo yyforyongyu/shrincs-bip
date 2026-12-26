@@ -31,7 +31,7 @@ class PerformanceTest(unittest.TestCase):
     seed = bytes(range(48))
     cases = (
       (shrincs.FXMSS_SHAPE_BALANCED, 5, meta.BXMSS_5_KEYGEN_COMPRESSIONS),
-      (shrincs.FXMSS_SHAPE_UNBALANCED, 255, meta.UXMSS_255_KEYGEN_COMPRESSIONS),
+      (shrincs.FXMSS_SHAPE_UNBALANCED, shrincs.FXMSS_HEIGHT, meta.UXMSS_MAX_KEYGEN_COMPRESSIONS),
     )
     for shape, depth, expected in cases:
       with self.subTest(shape=shape, depth=depth):
@@ -46,8 +46,8 @@ class PerformanceTest(unittest.TestCase):
     cases = (
       # shape, tree depth, state counter, leaf depth
       (shrincs.FXMSS_SHAPE_BALANCED, 5, 0, 5),
-      (shrincs.FXMSS_SHAPE_UNBALANCED, 255, 0, 1),
-      (shrincs.FXMSS_SHAPE_UNBALANCED, 255, 255, 255),
+      (shrincs.FXMSS_SHAPE_UNBALANCED, shrincs.FXMSS_HEIGHT, 0, 1),
+      (shrincs.FXMSS_SHAPE_UNBALANCED, shrincs.FXMSS_HEIGHT, shrincs.FXMSS_HEIGHT, shrincs.FXMSS_HEIGHT),
     )
     for shape, tree_depth, state_ctr, leaf_depth in cases:
       with self.subTest(shape=shape, leaf_depth=leaf_depth):
@@ -60,3 +60,21 @@ class PerformanceTest(unittest.TestCase):
         with patch.object(shrincs, "sha256", counter):
           self.assertTrue(shrincs.shrincs_verify(message, sig, b"", pk))
         self.assertEqual(counter.compressions, meta.STATEFUL.verify_compressions(leaf_depth))
+
+  def test_stateless_verify_compressions(self) -> None:
+    # Generate a keypair and produce a stateless WL-FORS + WOTS+C hypertree signature.
+    message = bytes(32)
+    keys = shrincs.shrincs_keygen(bytes(range(48)), bytes([shrincs.FXMSS_SHAPE_UNBALANCED, 3]))
+    assert not isinstance(keys, shrincs.Err), keys
+    sk, pk = keys
+    sig = shrincs.shrincs_sign(message, b"", sk, None, None)
+    assert not isinstance(sig, shrincs.Err), sig
+
+    # Verify the stateless signature while counting exact SHA-256 compressions after midstate setup.
+    counter = CountingSha256(pk[:16])
+    with patch.object(shrincs, "sha256", counter):
+      valid = shrincs.shrincs_verify(message, sig, b"", pk)
+
+    # Confirm verification succeeds and matches the constant analytical verification compression model.
+    self.assertTrue(valid)
+    self.assertEqual(counter.compressions, meta.STATELESS_VERIFY_COMPRESSIONS_MAX)

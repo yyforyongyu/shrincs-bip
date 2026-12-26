@@ -129,7 +129,7 @@ class StatefulParameterSet:
 
   def verify_compressions_max(self) -> int:
     """Maximum SHA256 compressions to verify a stateful signature occurs at the deepest leaf."""
-    return self.verify_compressions(255)
+    return self.verify_compressions(FXMSS_HEIGHT)
 
   def verify_compressions_per_byte(self, depth: int) -> float:
     """Verification SHA256 compressions per byte of a depth-`depth` stateful signature."""

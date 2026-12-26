@@ -4,12 +4,12 @@ import unittest
 from typing import Union
 
 from impl.shrincs import (
-  WotsTwHash, WotsTwPrf, WotsTwPk, XmssTree,
-  ForsTree, ForsRoots, ForsPrf,
+  SlWotsCHash, SlWotsCPrf, SlWotsCPk, SlWotsCGrind, XmssTree,
+  WlForsChain, WlForsLeaf, WlForsTree, WlForsRoots, WlForsPrf,
   WotsCHash, WotsCPrf, WotsCPk, WotsCGrind, FxmssTree,
   FXMSS_SHAPE_UNBALANCED, FXMSS_SHAPE_BALANCED,
-  SL_WOTS_TW_HASH, SL_WOTS_TW_PRF, SL_WOTS_TW_PK, SL_XMSS_TREE,
-  SL_FORS_TREE, SL_FORS_ROOTS, SL_FORS_PRF,
+  SL_WOTS_C_HASH, SL_WOTS_C_PRF, SL_WOTS_C_PK, SL_WOTS_C_GRIND, SL_XMSS_TREE,
+  SL_WLFORS_CHAIN, SL_WLFORS_LEAF, SL_WLFORS_TREE, SL_WLFORS_ROOTS, SL_WLFORS_PRF,
   SF_WOTS_C_HASH, SF_WOTS_C_PRF, SF_WOTS_C_PK,
   SF_WOTS_C_GRIND, SF_FXMSS_TREE,
 )
@@ -18,8 +18,8 @@ from impl.shrincs import (
 # The base `Address` declares no `serialize`, so the serializing subclasses are
 # named here for the type checker.
 ConcreteAddress = Union[
-  WotsTwHash, WotsTwPrf, WotsTwPk, XmssTree,
-  ForsTree, ForsRoots, ForsPrf,
+  SlWotsCHash, SlWotsCPrf, SlWotsCPk, SlWotsCGrind, XmssTree,
+  WlForsChain, WlForsLeaf, WlForsTree, WlForsRoots, WlForsPrf,
   WotsCHash, WotsCPrf, WotsCPk, WotsCGrind, FxmssTree,
 ]
 
@@ -36,7 +36,7 @@ class AddressSerializationTest(unittest.TestCase):
     self.assertEqual(address.serialize(), expected)
     self.assertEqual(len(address.serialize()), 22)
 
-  # Every one of the twelve `Address` subclasses must serialize
+  # Every one of the fifteen `Address` subclasses must serialize
   # to exactly 22 bytes: the 9-byte common prefix (`height`, `index`), a
   # one-byte address type flag, and a 12-byte payload of three 32-bit words.
   def test_address_serialization(self):
@@ -44,6 +44,8 @@ class AddressSerializationTest(unittest.TestCase):
     index = 0x0102030405060708
     keypair_index = 0x11121314
     chain_index = 0x21222324
+    wl_leaf_index = 0x000304
+    wl_chain_index = 0x02
     tree_height = 0x32333434
     hash_index = 0x41424344
     tree_index = 0x51525354
@@ -51,32 +53,38 @@ class AddressSerializationTest(unittest.TestCase):
 
     cases: list[tuple[str, ConcreteAddress, int, bytes]] = [
       (
-        "WotsTwHash",
-        WotsTwHash(
+        "SlWotsCHash",
+        SlWotsCHash(
           height=height,
           index=index,
           keypair_index=keypair_index,
           chain_index=chain_index,
           hash_index=hash_index,
         ),
-        SL_WOTS_TW_HASH,
+        SL_WOTS_C_HASH,
         keypair_index.to_bytes(4, "big") + chain_index.to_bytes(4, "big") + hash_index.to_bytes(4, "big"),
       ),
       (
-        "WotsTwPrf",
-        WotsTwPrf(
+        "SlWotsCPrf",
+        SlWotsCPrf(
           height=height,
           index=index,
           keypair_index=keypair_index,
           chain_index=chain_index,
         ),
-        SL_WOTS_TW_PRF,
+        SL_WOTS_C_PRF,
         keypair_index.to_bytes(4, "big") + chain_index.to_bytes(4, "big") + zero_word,
       ),
       (
-        "WotsTwPk",
-        WotsTwPk(height=height, index=index, keypair_index=keypair_index),
-        SL_WOTS_TW_PK,
+        "SlWotsCPk",
+        SlWotsCPk(height=height, index=index, keypair_index=keypair_index),
+        SL_WOTS_C_PK,
+        keypair_index.to_bytes(4, "big") + zero_word + zero_word,
+      ),
+      (
+        "SlWotsCGrind",
+        SlWotsCGrind(height=height, index=index, keypair_index=keypair_index),
+        SL_WOTS_C_GRIND,
         keypair_index.to_bytes(4, "big") + zero_word + zero_word,
       ),
       (
@@ -86,28 +94,66 @@ class AddressSerializationTest(unittest.TestCase):
         zero_word + tree_height.to_bytes(4, "big") + tree_index.to_bytes(4, "big"),
       ),
       (
-        "ForsTree",
-        ForsTree(
+        "WlForsChain",
+        WlForsChain(
+          height=height,
+          index=index,
+          keypair_index=keypair_index,
+          leaf_index=wl_leaf_index,
+          chain_index=wl_chain_index,
+          hash_index=hash_index,
+        ),
+        SL_WLFORS_CHAIN,
+        (
+          keypair_index.to_bytes(4, "big")
+          + ((wl_leaf_index << 8) + wl_chain_index).to_bytes(4, "big")
+          + hash_index.to_bytes(4, "big")
+        ),
+      ),
+      (
+        "WlForsLeaf",
+        WlForsLeaf(
+          height=height,
+          index=index,
+          keypair_index=keypair_index,
+          leaf_index=wl_leaf_index,
+        ),
+        SL_WLFORS_LEAF,
+        keypair_index.to_bytes(4, "big") + wl_leaf_index.to_bytes(4, "big") + zero_word,
+      ),
+      (
+        "WlForsTree",
+        WlForsTree(
           height=height,
           index=index,
           keypair_index=keypair_index,
           tree_height=tree_height,
           tree_index=tree_index,
         ),
-        SL_FORS_TREE,
+        SL_WLFORS_TREE,
         keypair_index.to_bytes(4, "big") + tree_height.to_bytes(4, "big") + tree_index.to_bytes(4, "big"),
       ),
       (
-        "ForsRoots",
-        ForsRoots(height=height, index=index, keypair_index=keypair_index),
-        SL_FORS_ROOTS,
+        "WlForsRoots",
+        WlForsRoots(height=height, index=index, keypair_index=keypair_index),
+        SL_WLFORS_ROOTS,
         keypair_index.to_bytes(4, "big") + zero_word + zero_word,
       ),
       (
-        "ForsPrf",
-        ForsPrf(height=height, index=index, keypair_index=keypair_index, tree_index=tree_index),
-        SL_FORS_PRF,
-        keypair_index.to_bytes(4, "big") + zero_word + tree_index.to_bytes(4, "big"),
+        "WlForsPrf",
+        WlForsPrf(
+          height=height,
+          index=index,
+          keypair_index=keypair_index,
+          leaf_index=wl_leaf_index,
+          chain_index=wl_chain_index,
+        ),
+        SL_WLFORS_PRF,
+        (
+          keypair_index.to_bytes(4, "big")
+          + wl_leaf_index.to_bytes(4, "big")
+          + wl_chain_index.to_bytes(4, "big")
+        ),
       ),
       (
         "WotsCHash",
