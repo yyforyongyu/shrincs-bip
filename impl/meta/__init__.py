@@ -20,7 +20,7 @@ STATELESS = StatelessParameterSet(
 
 # The stateful (WOTS+C + FXMSS) parameter set, used to populate the stateful
 # performance metrics templated into the specification.
-STATEFUL = StatefulParameterSet(WOTS_C_CHAIN_BITS)
+STATEFUL = StatefulParameterSet()
 
 # The most FXMSS leaves admitted by the FXMSS_INDEX_BITS node index.
 FXMSS_MAX_LEAVES_LOG = round(log2(STATEFUL.fxmss_max_leaves()), 2)
@@ -31,7 +31,7 @@ SLH_DSA_SHA2_128s = StatelessParameterSet(h=63, d=7, a=12, k=14, log_w=4, qs=2**
 SLH_DSA_128S_SIGNATURE_SIZE = SLH_DSA_SHA2_128s.signature_size() - 1
 
 # Signature/key size ratios.
-SHRINCS_MIN_KEY_PLUS_SIG_SIZE = SHRINCS_SF_SIGNATURE_SIZE_MIN + 48
+SHRINCS_MIN_KEY_PLUS_SIG_SIZE = SHRINCS_SF_SIGNATURE_SIZE_MIN + SHRINCS_PUBKEY_SIZE
 SLH_DSA_128S_SIZE_RATIO = round((SLH_DSA_128S_SIGNATURE_SIZE+32) / SHRINCS_MIN_KEY_PLUS_SIG_SIZE, 2)
 ML_DSA_SIZE_RATIO = round((2420+1312) / SHRINCS_MIN_KEY_PLUS_SIG_SIZE, 2)
 
@@ -49,14 +49,20 @@ SHRINCS_SL_SIGNATURE_BUDGET_USED_200_YEARS_PERCENT = round(
   2
 )
 
+# Extra SHA256 compressions on stateless verification under Seed-from-Sibling:
+# pk_seed_sl midstate setup (1) + H_cold (2) + H_pk (1).
+SFS_STATELESS_VERIFY_OVERHEAD = 1 + 2 + 1
+
 # Minimum SHA256 compressions needed to verify a stateless SHRINCS signature.
-STATELESS_VERIFY_COMPRESSIONS_MIN = STATELESS.verify_compressions_min()
+STATELESS_VERIFY_COMPRESSIONS_MIN = STATELESS.verify_compressions_min() + SFS_STATELESS_VERIFY_OVERHEAD
 
 # Maximum SHA256 compressions needed to verify a stateless SHRINCS signature.
-STATELESS_VERIFY_COMPRESSIONS_MAX = STATELESS.verify_compressions_max()
+STATELESS_VERIFY_COMPRESSIONS_MAX = STATELESS.verify_compressions_max() + SFS_STATELESS_VERIFY_OVERHEAD
 
 # SHA256 compressions per byte for the stateless verifier (worst case).
-STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX = STATELESS.verify_compressions_per_byte()
+STATELESS_VERIFY_COMPRESSIONS_PER_BYTE_MAX = round(
+  STATELESS_VERIFY_COMPRESSIONS_MAX / SHRINCS_SL_SIGNATURE_SIZE, 3
+)
 
 # Comparing stateful/stateless signature sizes.
 STATEFUL_SIG_SIZE_RATIO = round(SHRINCS_SL_SIGNATURE_SIZE / SHRINCS_SF_SIGNATURE_SIZE_MIN, 2)
@@ -68,8 +74,8 @@ STATEFUL_VERIFY_COMPRESSIONS_MIN = STATEFUL.verify_compressions_min()
 STATEFUL_VERIFY_COMPRESSIONS_MAX = STATEFUL.verify_compressions_max()
 
 # The worst-case stateful verifier compressions per byte.
-# depth = 1 yields the smallest signature with highest verify cost density.
-STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX = STATEFUL.verify_compressions_per_byte(1)
+# depth = 0 (hot leaf L0) yields the smallest signature with highest verify cost density.
+STATEFUL_VERIFY_COMPRESSIONS_PER_BYTE_MAX = STATEFUL.verify_compressions_per_byte(0)
 
 # Comparison of worst-case stateful vs stateless signing performance.
 STATEFUL_VERIFY_SPEED_RATIO = round(STATELESS_VERIFY_COMPRESSIONS_MAX / STATEFUL_VERIFY_COMPRESSIONS_MAX, 2)
@@ -83,15 +89,17 @@ SHRINCS_SL_SIGN_COMPRESSIONS_REDUCTION_PERCENT = \
 SHRINCS_SL_VERIFY_COMPRESSIONS_REDUCTION_PERCENT = \
   round(100 * (1 - STATELESS_VERIFY_COMPRESSIONS_MAX / SLH_DSA_SHA2_128s.verify_compressions_max()))
 
-# WOTS+C grinding failure probability over 2**16 attempts.
-WOTS_C_GRIND_FAIL_PROBABILITY_LOG = floor(-STATEFUL.grind_fail_probability_log2(2**16))
+# WOTS+C grinding failure probability over 2**(8 * WOTS_C_COUNTER_SIZE) attempts.
+WOTS_C_GRIND_FAIL_PROBABILITY_LOG = floor(
+  -STATEFUL.grind_fail_probability_log2(2**(8 * WOTS_C_COUNTER_SIZE))
+)
 
 WOTS_C_CONST_SUM_MESSAGES_LOG = round(log2(STATEFUL.count_target_sum_messages(WOTS_C_CONSTANT_SUM)))
 
 # Average SHA256 compressions to sign with the SHRINCS stateful component, at
 # various UXMSS (unbalanced) / BXMSS (balanced) tree depths.
 UXMSS_31_SIGN_COMPRESSIONS_AVG  = STATEFUL.uxmss_sign_compressions(31)
-UXMSS_255_SIGN_COMPRESSIONS_AVG = STATEFUL.uxmss_sign_compressions(255)
+UXMSS_MAX_SIGN_COMPRESSIONS_AVG = STATEFUL.uxmss_sign_compressions(FXMSS_HEIGHT)
 
 BXMSS_5_SIGN_COMPRESSIONS_AVG  = STATEFUL.bxmss_sign_compressions(5)
 BXMSS_8_SIGN_COMPRESSIONS_AVG  = STATEFUL.bxmss_sign_compressions(8)
@@ -107,9 +115,9 @@ STATELESS_KEYGEN_COMPRESSIONS = STATELESS.keygen_compressions()
 # various depths. The stateless keygen cost is added on top to describe the total
 # SHRINCS keygen cost.
 UXMSS_31_KEYGEN_COMPRESSIONS  = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.uxmss_keygen_compressions(31)
-UXMSS_255_KEYGEN_COMPRESSIONS = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.uxmss_keygen_compressions(255)
+UXMSS_MAX_KEYGEN_COMPRESSIONS = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.uxmss_keygen_compressions(FXMSS_HEIGHT)
 
-UXMSS_255_KEYGEN_COMPRESSIONS_STATEFUL_ONLY = STATEFUL.uxmss_keygen_compressions(255)
+UXMSS_MAX_KEYGEN_COMPRESSIONS_STATEFUL_ONLY = STATEFUL.uxmss_keygen_compressions(FXMSS_HEIGHT)
 
 BXMSS_5_KEYGEN_COMPRESSIONS  = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.bxmss_keygen_compressions(5)
 BXMSS_8_KEYGEN_COMPRESSIONS  = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.bxmss_keygen_compressions(8)
@@ -121,5 +129,5 @@ BXMSS_20_KEYGEN_COMPRESSIONS = STATELESS_KEYGEN_COMPRESSIONS + STATEFUL.bxmss_ke
 # Percentage by which a naive WOTS-TW-style checksum would inflate the stateful
 # signature, using the WOTS+C checksum chain count from the stateful ParameterSet.
 STATEFUL_WOTS_TW_SIZE_INCREASE_PERCENT = round(
-  100 * (16 * STATEFUL.wots_checksum_chains_hypothetical() - 2) / SHRINCS_SF_SIGNATURE_SIZE_MIN
+  100 * (16 * STATEFUL.wots_checksum_chains_hypothetical() - WOTS_C_COUNTER_SIZE) / SHRINCS_SF_SIGNATURE_SIZE_MIN
 )

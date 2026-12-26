@@ -8,7 +8,8 @@ from impl import meta
 from impl.shrincs import (
   BXMSS_MAX_DEPTH, Err, FXMSS_HEIGHT, FXMSS_SHAPE_BALANCED, FXMSS_SHAPE_UNBALANCED,
   InvalidFxmssStructure, Result,
-  SHRINCS_SL_SIGNATURE_SIZE, WotsCGrindExhausted, shrincs_keygen,
+  SHRINCS_PUBKEY_SIZE, SHRINCS_SECKEY_SIZE, SHRINCS_SL_INDICATOR,
+  SHRINCS_SL_SIGNATURE_SIZE, WOTS_C_COUNTER_SIZE, WotsCGrindExhausted, shrincs_keygen,
   shrincs_pubkey_from_seckey, shrincs_sign, shrincs_sf_leaf_select, shrincs_verify,
   wots_c_grind_to_constant_sum, wots_c_map_digest,
 )
@@ -43,6 +44,7 @@ SEED2 = bytes.fromhex(
 REFUSED_STRUCTURES = [
   bytes([shape, 3]) for shape in range(2, 256)
 ] + [
+  bytes([FXMSS_SHAPE_UNBALANCED, FXMSS_HEIGHT + 1]),
   bytes([FXMSS_SHAPE_BALANCED, BXMSS_MAX_DEPTH + 1]),
   bytes([FXMSS_SHAPE_UNBALANCED, 0]),
   bytes([FXMSS_SHAPE_BALANCED, 0]),
@@ -81,7 +83,7 @@ class KeygenTest(unittest.TestCase):
       bytes([FXMSS_SHAPE_UNBALANCED, 2]),
       bytes([FXMSS_SHAPE_UNBALANCED, 3]),
       bytes([FXMSS_SHAPE_UNBALANCED, 16]),
-      bytes([FXMSS_SHAPE_UNBALANCED, 255]),
+      bytes([FXMSS_SHAPE_UNBALANCED, FXMSS_HEIGHT]),
       bytes([FXMSS_SHAPE_BALANCED, 1]),
       bytes([FXMSS_SHAPE_BALANCED, 2]),
       bytes([FXMSS_SHAPE_BALANCED, 3]),
@@ -118,8 +120,8 @@ class KeygenTest(unittest.TestCase):
     keypair = shrincs_keygen(SEED1, bytes([FXMSS_SHAPE_BALANCED, 2]))
     assert not isinstance(keypair, Err), keypair
     sk, pk = keypair
-    self.assertEqual(len(sk), 82)
-    self.assertEqual(len(pk), 48)
+    self.assertEqual(len(sk), SHRINCS_SECKEY_SIZE)
+    self.assertEqual(len(pk), SHRINCS_PUBKEY_SIZE)
     self.assertEqual(shrincs_pubkey_from_seckey(sk), pk)
 
   # Key generation rejects unsupported structures.
@@ -133,11 +135,11 @@ class KeygenTest(unittest.TestCase):
 
 
 class ExclusiveOwnershipTest(unittest.TestCase):
-  # Generate two keypairs with the same sk_seed but distinct stateful structures.
-  # The stateful roots differ while the stateless roots match. A stateless
-  # signature from either key must be bound to its own key's sf_root - no
-  # cross-key replay attacks.
-  def test_stateless_signatures_are_bound_to_their_own_pubkey(self):
+  # Generate two keypairs with the same seed but distinct stateful structures.
+  # Both share the same sl_root, while cold_sf_root, Y, seed_0, l0_pk, and pk_hash
+  # differ. Signatures on all three paths (hot L0 = 0, cold FXMSS = 1, stateless = None)
+  # must verify under their own pk_hash and fail under the other key's pk_hash.
+  def test_all_paths_are_bound_to_their_own_pubkey(self):
     keypair_a = shrincs_keygen(SEED1, bytes([FXMSS_SHAPE_UNBALANCED, 3]))
     assert not isinstance(keypair_a, Err), keypair_a
     sk_a, pk_a = keypair_a
@@ -146,55 +148,33 @@ class ExclusiveOwnershipTest(unittest.TestCase):
     assert not isinstance(keypair_b, Err), keypair_b
     sk_b, pk_b = keypair_b
 
-    self.assertEqual(pk_a[16:32], pk_b[16:32])    # same stateless root
-    self.assertNotEqual(pk_a[32:48], pk_b[32:48]) # different stateful root
+    self.assertEqual(sk_a[48:64], sk_b[48:64])    # same stateless root
+    self.assertNotEqual(sk_a[66:82], sk_b[66:82]) # different cold stateful root
 
-    sl_sig_a = shrincs_sign(MESSAGE, b"", sk_a, None, None)
-    assert not isinstance(sl_sig_a, Err), sl_sig_a
+    # Counter 0 dispatches hot L0, counter 1 dispatches cold FXMSS, and None dispatches stateless.
+    for state_ctr in (0, 1, None):
+      with self.subTest(state_ctr=state_ctr):
+        sig_a = shrincs_sign(MESSAGE, b"", sk_a, state_ctr, None)
+        sig_b = shrincs_sign(MESSAGE, b"", sk_b, state_ctr, None)
+        assert not isinstance(sig_a, Err), sig_a
+        assert not isinstance(sig_b, Err), sig_b
 
-    sl_sig_b = shrincs_sign(MESSAGE, b"", sk_b, None, None)
-    assert not isinstance(sl_sig_b, Err), sl_sig_b
+        # Correct pubkeys
+        self.assertTrue(shrincs_verify(MESSAGE, sig_a, b"", pk_a))
+        self.assertTrue(shrincs_verify(MESSAGE, sig_b, b"", pk_b))
 
-    # Correct pubkeys
-    self.assertTrue(shrincs_verify(MESSAGE, sl_sig_a, b"", pk_a))
-    self.assertTrue(shrincs_verify(MESSAGE, sl_sig_b, b"", pk_b))
-
-    # Swapped pubkeys
-    self.assertFalse(shrincs_verify(MESSAGE, sl_sig_a, b"", pk_b))
-    self.assertFalse(shrincs_verify(MESSAGE, sl_sig_b, b"", pk_a))
-
-  # A single key's signatures must bind to both complementary roots: changing
-  # sf_root rejects the stateless signature, and changing sl_root rejects the
-  # stateful one.
-  def test_signatures_are_bound_to_both_pubkey_roots(self):
-    keypair = shrincs_keygen(SEED1, bytes([FXMSS_SHAPE_UNBALANCED, 3]))
-    assert not isinstance(keypair, Err), keypair
-    sk, pk = keypair
-
-    sf_sig = shrincs_sign(MESSAGE, b"", sk, 0, None)
-    assert not isinstance(sf_sig, Err), sf_sig
-
-    sl_sig = shrincs_sign(MESSAGE, b"", sk, None, None)
-    assert not isinstance(sl_sig, Err), sl_sig
-
-    # Correct pubkey
-    self.assertTrue(shrincs_verify(MESSAGE, sf_sig, b"", pk))
-    self.assertTrue(shrincs_verify(MESSAGE, sl_sig, b"", pk))
-
-    # Mutated sf_root
-    self.assertFalse(shrincs_verify(MESSAGE, sl_sig, b"", flip_bit(pk, 8 * 40 + 3)))
-
-    # Mutated sl_root
-    self.assertFalse(shrincs_verify(MESSAGE, sf_sig, b"", flip_bit(pk, 8 * 24 + 2)))
+        # Swapped pubkeys
+        self.assertFalse(shrincs_verify(MESSAGE, sig_a, b"", pk_b))
+        self.assertFalse(shrincs_verify(MESSAGE, sig_b, b"", pk_a))
 
 
 class StatefulSigningTest(unittest.TestCase):
-  # Exhaust the stateful signature budget of both tree shapes. Parameters:
-  # 17 stateful signatures for an unbalanced tree of depth 16,
-  # 16 for a balanced tree of depth 4.
+  # Exhaust the stateful signature budget of both tree shapes (hot L0 plus cold leaves):
+  # 18 stateful signatures for an unbalanced tree of depth 16,
+  # 17 for a balanced tree of depth 4.
   STRUCTURES = [
-    (bytes([FXMSS_SHAPE_UNBALANCED, 16]), 17),
-    (bytes([FXMSS_SHAPE_BALANCED, 4]), 16),
+    (bytes([FXMSS_SHAPE_UNBALANCED, 16]), 18),
+    (bytes([FXMSS_SHAPE_BALANCED, 4]), 17),
   ]
 
   # Exhaust each stateful budget, then check that the next counter produces a
@@ -210,8 +190,12 @@ class StatefulSigningTest(unittest.TestCase):
           with self.subTest(state_ctr=state_ctr):
             sig = shrincs_sign(MESSAGE, b"", sk, state_ctr, None)
             assert not isinstance(sig, Err), sig
+            leaf = shrincs_sf_leaf_select(sf_structure, state_ctr)
+            assert leaf is not None
+            leaf_depth = FXMSS_HEIGHT - leaf[1]
+            self.assertEqual(sig[0], leaf_depth)
             self.assertTrue(shrincs_verify(MESSAGE, sig, b"", pk))
-            self.assertEqual(len(sig), stateful_signature_size(sf_structure, state_ctr))
+            self.assertEqual(len(sig), meta.STATEFUL.signature_size(leaf_depth))
             # The stateful path ignores opt_rand.
             self.assertEqual(shrincs_sign(MESSAGE, b"", sk, state_ctr, b"\x01" * 16), sig)
 
@@ -219,6 +203,7 @@ class StatefulSigningTest(unittest.TestCase):
         with self.subTest(state_ctr=signature_count):
           sig = shrincs_sign(MESSAGE, b"", sk, signature_count, None)
           assert not isinstance(sig, Err), sig
+          self.assertEqual(sig[0], SHRINCS_SL_INDICATOR)
           self.assertEqual(len(sig), SHRINCS_SL_SIGNATURE_SIZE)
           self.assertTrue(shrincs_verify(MESSAGE, sig, b"", pk))
 
@@ -236,10 +221,9 @@ class StatefulSigningTest(unittest.TestCase):
     ) -> Result[tuple[int, list[int]], WotsCGrindExhausted]:
       lowest = wots_c_grind_to_constant_sum(pk_seed, digest, node_height, node_index)
       assert not isinstance(lowest, Err), lowest
-      for counter in range(0xF000, 2**16):
+      for counter in range(lowest[0] + 1, 2**(8 * WOTS_C_COUNTER_SIZE)):
         indexes = wots_c_map_digest(pk_seed, digest, node_height, node_index, counter)
         if indexes is not None:
-          self.assertGreater(counter, lowest[0])
           return counter, indexes
       return Err(WotsCGrindExhausted())
 
@@ -253,13 +237,13 @@ class StatefulSigningTest(unittest.TestCase):
     self.assertTrue(shrincs_verify(MESSAGE, patched_sig, b"", pk))
     self.assertTrue(shrincs_verify(MESSAGE, regular_sig, b"", pk))
 
-  # Use a UXMSS-255 key to cover signatures at deep authentication paths.
+  # Use a maximum-depth UXMSS key to cover signatures at deep authentication paths.
   def test_uxmss_signing_at_deep_depths(self):
-    sf_structure = bytes([FXMSS_SHAPE_UNBALANCED, 255])
+    sf_structure = bytes([FXMSS_SHAPE_UNBALANCED, FXMSS_HEIGHT])
     keypair = shrincs_keygen(SEED1, sf_structure)
     assert not isinstance(keypair, Err), keypair
     sk, pk = keypair
-    for state_ctr in (31, 32, 63, 64, 127, 128, 144, 255):
+    for state_ctr in (31, 32, 63, 64, 127, 128, 144, FXMSS_HEIGHT + 1):
       with self.subTest(state_ctr=state_ctr):
         sig = shrincs_sign(MESSAGE, b"", sk, state_ctr, None)
         assert not isinstance(sig, Err), sig
@@ -393,27 +377,30 @@ class ContextBindingTest(unittest.TestCase):
 class TamperRejectionTest(unittest.TestCase):
   sk: bytes
   pk: bytes
-  sf_sig: bytes
+  l0_sig: bytes
+  cold_sig: bytes
   sl_sig: bytes
 
   # A valid signature must not verify under any mutation of the
-  # signature, public key, or message, on both signing paths.
+  # signature, public key, or message, on all three signing paths.
   @classmethod
   def setUpClass(cls):
     keypair = shrincs_keygen(SEED1, bytes([FXMSS_SHAPE_UNBALANCED, 3]))
     assert not isinstance(keypair, Err), keypair
     cls.sk, cls.pk = keypair
 
-    sf_sig = shrincs_sign(MESSAGE, b"", cls.sk, 0, None)
-    assert not isinstance(sf_sig, Err), sf_sig
-
+    l0_sig = shrincs_sign(MESSAGE, b"", cls.sk, 0, None)
+    cold_sig = shrincs_sign(MESSAGE, b"", cls.sk, 1, None)
     sl_sig = shrincs_sign(MESSAGE, b"", cls.sk, None, None)
+    assert not isinstance(l0_sig, Err), l0_sig
+    assert not isinstance(cold_sig, Err), cold_sig
     assert not isinstance(sl_sig, Err), sl_sig
-    cls.sf_sig = sf_sig
+    cls.l0_sig = l0_sig
+    cls.cold_sig = cold_sig
     cls.sl_sig = sl_sig
 
   def signatures(self):
-    return ("stateful", self.sf_sig), ("stateless", self.sl_sig)
+    return ("hot_l0", self.l0_sig), ("cold_fxmss", self.cold_sig), ("stateless", self.sl_sig)
 
   def test_tampered_signature_rejected(self):
     for kind, sig in self.signatures():
@@ -421,9 +408,21 @@ class TamperRejectionTest(unittest.TestCase):
         with self.subTest(kind=kind, sig_index=index):
           self.assertFalse(shrincs_verify(MESSAGE, flip_bit(sig, index), b"", self.pk))
 
+  def test_tampered_sfs_opening_fields_rejected(self):
+    # Cover Seed-from-Sibling opening fields not already hit by test_tampered_signature_rejected.
+    cases = (
+      ("cold_l0_pk", self.cold_sig, len(self.cold_sig) - 40),
+      ("cold_pk_seed_sl", self.cold_sig, len(self.cold_sig) - 24),
+      ("sl_l0_pk", self.sl_sig, 8),
+      ("sl_pk_seed_sl", self.sl_sig, 40),
+    )
+    for label, sig, byte_offset in cases:
+      with self.subTest(field=label):
+        self.assertFalse(shrincs_verify(MESSAGE, flip_bit(sig, 8 * byte_offset), b"", self.pk))
+
   def test_tampered_pubkey_rejected(self):
     for kind, sig in self.signatures():
-      for index in (0, 24, 47, 183, 299):
+      for index in (0, 24, 47, 183, 255):
         with self.subTest(kind=kind, pk_index=index):
           self.assertFalse(
             shrincs_verify(MESSAGE, sig, b"", flip_bit(self.pk, index))

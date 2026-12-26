@@ -29,7 +29,7 @@ KEYGEN_TEST_VEC_INPUTS = [
   KeygenVectorInput(seed=b"uxmss-5", balanced=False, depth=5),
   KeygenVectorInput(seed=b"uxmss-6", balanced=False, depth=6),
   KeygenVectorInput(seed=b"uxmss-8", balanced=False, depth=8),
-  KeygenVectorInput(seed=b"uxmss-255", balanced=False, depth=255),
+  KeygenVectorInput(seed=b"uxmss-255", balanced=False, depth=shrincs.FXMSS_HEIGHT),
 ]
 
 def generate_keygen_vectors() -> None:
@@ -69,7 +69,7 @@ class SignVectorInput:
     self.opt_rand = opt_rand
 
 SIGNATURES_VALID_TEST_VEC_INPUTS = [
-  # UXMSS depth 6, first leaf
+  # UXMSS depth 6, first leaf (hot L0)
   SignVectorInput(
     message=b"hello",
     ctx=b"",
@@ -79,13 +79,16 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"759a6b5e090187b5ec68cd47e03b7339" +
       b"b001fdf281e15e0cdf8f43c54ebc8a96" +
       b"0006" +
-      b"08aaad9493ab2c607c3c3addfa746b6b"
+      b"b7056e1df22b8b1bd77e408b232e2e28" +
+      b"16a79fbae300d998549904420dbd3b7c" +
+      b"5a468556200ba8157e2cb5fad734f40a625ff811" +
+      b"51e53a700a1b9e56557c86e9fbf50c8f6d66a800778a90761c73ef033439bc8c"
     ),
     state_ctr=0,
     opt_rand=None
   ),
 
-  # UXMSS depth 6, third leaf
+  # UXMSS depth 6, third leaf (cold FXMSS depth 2)
   SignVectorInput(
     message=b"hello",
     ctx=b"",
@@ -95,7 +98,10 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"759a6b5e090187b5ec68cd47e03b7339" +
       b"b001fdf281e15e0cdf8f43c54ebc8a96" +
       b"0006" +
-      b"08aaad9493ab2c607c3c3addfa746b6b"
+      b"b7056e1df22b8b1bd77e408b232e2e28" +
+      b"16a79fbae300d998549904420dbd3b7c" +
+      b"5a468556200ba8157e2cb5fad734f40a625ff811" +
+      b"51e53a700a1b9e56557c86e9fbf50c8f6d66a800778a90761c73ef033439bc8c"
     ),
     state_ctr=2,
     opt_rand=None
@@ -111,7 +117,10 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"fd88bc133af444b91aa77bcd01bd27dd" +
       b"a8750154f486a3e00a563d51d96729ad" +
       b"0105" +
-      b"d5dab9e1d2e67006791e40f0a8e5f1a9"
+      b"599a73d2c4dc3338a48563bc05c2788b" +
+      b"93cbd789c63115c8f5c25f20189a9b3c" +
+      b"43128023d1074219a55b3814f97ba4d109489ec5" +
+      b"2e50f31b4a815db7297de032d51818a3dbd86f552f74e5aec502e86691447806"
     ),
     state_ctr=22,
     opt_rand=None
@@ -127,13 +136,16 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"759a6b5e090187b5ec68cd47e03b7339" +
       b"b001fdf281e15e0cdf8f43c54ebc8a96" +
       b"0006" +
-      b"08aaad9493ab2c607c3c3addfa746b6b"
+      b"b7056e1df22b8b1bd77e408b232e2e28" +
+      b"16a79fbae300d998549904420dbd3b7c" +
+      b"5a468556200ba8157e2cb5fad734f40a625ff811" +
+      b"51e53a700a1b9e56557c86e9fbf50c8f6d66a800778a90761c73ef033439bc8c"
     ),
     state_ctr=None,
     opt_rand=None
   ),
 
-  # UXMSS depth 255, 65th leaf: index 1 at depth 65, exceeding FXMSS_INDEX_BITS.
+  # UXMSS depth 254, 66th leaf: cold index 1 at depth 65, exceeding FXMSS_INDEX_BITS.
   SignVectorInput(
     message=b"hello",
     ctx=b"",
@@ -142,14 +154,17 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"c1fd6eedad5b4f07ead77a8a36b1158b" +
       b"18c9d2e2458f0582e6c6b00c8730d32e" +
       b"4f1e1570c8dba6513f40863fb1182bd0" +
-      b"00ff" +
-      b"3f9abe47a311611b9c19528571e21f23"
+      b"00fe" +
+      b"d32605b3a67e894b6113160543cb4658" +
+      b"3df6069cc4ef2ef41a5249b9ec67ef8e" +
+      b"ef55b6359229840828e4da57f775eb974c83c083" +
+      b"719086004a192854955c4c9003f6643fa82f2c065bd3bb2ae2205960d1a0574c"
     ),
-    state_ctr=64,
+    state_ctr=65,
     opt_rand=None
   ),
 
-  # UXMSS depth 255, 255th leaf: index 1 at depth 255
+  # UXMSS depth 254, 255th leaf: cold index 1 at depth 254
   SignVectorInput(
     message=b"hello",
     ctx=b"",
@@ -158,8 +173,11 @@ SIGNATURES_VALID_TEST_VEC_INPUTS = [
       b"c1fd6eedad5b4f07ead77a8a36b1158b" +
       b"18c9d2e2458f0582e6c6b00c8730d32e" +
       b"4f1e1570c8dba6513f40863fb1182bd0" +
-      b"00ff" +
-      b"3f9abe47a311611b9c19528571e21f23"
+      b"00fe" +
+      b"d32605b3a67e894b6113160543cb4658" +
+      b"3df6069cc4ef2ef41a5249b9ec67ef8e" +
+      b"ef55b6359229840828e4da57f775eb974c83c083" +
+      b"719086004a192854955c4c9003f6643fa82f2c065bd3bb2ae2205960d1a0574c"
     ),
     state_ctr=254,
     opt_rand=None

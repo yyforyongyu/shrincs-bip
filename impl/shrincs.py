@@ -99,17 +99,30 @@ def base_2b(x: bytes, b: int, out_len: int) -> list[int]:
 
 
 #  Parameters
-WOTS_C_CHAIN_BITS  = 4
+WOTS_C_BASE         = 24
+WOTS_C_CHAIN_COUNT  = 28
+WOTS_C_VERIFY_SUM   = 210
+WOTS_C_COUNTER_SIZE = 3
 WOTS_TW_CHAIN_BITS = 4
 SPHX_LAYER_COUNT   = 5
 SPHX_XMSS_HEIGHT   = 9
 SPHX_FORS_HEIGHT   = 13
 SPHX_FORS_COUNT    = 10
-FXMSS_HEIGHT       = 255
+FXMSS_HEIGHT       = 254
+SHRINCS_SL_INDICATOR = 255
 BXMSS_MAX_DEPTH    = 32
 FXMSS_INDEX_BITS   = 32
+SFS_COLD_Y_SIZE     = 20
+SFS_AUX_SIZE        = 48
+SHRINCS_PUBKEY_SIZE = 32
+SHRINCS_SECKEY_SIZE = 150
+
+TAG_COLD_Y = b"SHRINCS-L1-COLDY"
+TAG_SEED0  = b"SHRINCS-L1-SEED0"
+TAG_PK_V1  = b"SHRINCS-L1-PKv1\x01"
 
 assert BXMSS_MAX_DEPTH <= FXMSS_INDEX_BITS
+assert FXMSS_HEIGHT < SHRINCS_SL_INDICATOR
 
 # Informational
 STATELESS_SIGNATURE_BUDGET = 2**40
@@ -124,19 +137,18 @@ WOTS_TW_CHAIN_COUNT2          = 1 + sum(
 )
 WOTS_TW_CHAIN_COUNT           = WOTS_TW_CHAIN_COUNT1 + WOTS_TW_CHAIN_COUNT2
 WOTS_TW_CHAINS_SIZE           = WOTS_TW_CHAIN_COUNT * 16
-WOTS_C_CHAIN_COUNT            = ceildiv(128, WOTS_C_CHAIN_BITS)
+WOTS_C_MODULUS                = WOTS_C_BASE**WOTS_C_CHAIN_COUNT
 WOTS_C_CHAINS_SIZE            = WOTS_C_CHAIN_COUNT * 16
-WOTS_C_CONSTANT_SUM           = ceildiv(
-  (WOTS_C_CHAIN_COUNT - 1) * (2**WOTS_C_CHAIN_BITS - 1)
-  + 2**WOTS_C_CHAIN_BITS - 2**(WOTS_C_CHAIN_BITS * WOTS_C_CHAIN_COUNT - 128),
-  2,
-)
+WOTS_C_SIGNATURE_SIZE         = WOTS_C_COUNTER_SIZE + WOTS_C_CHAINS_SIZE
+WOTS_C_CONSTANT_SUM           = WOTS_C_CHAIN_COUNT * (WOTS_C_BASE - 1) - WOTS_C_VERIFY_SUM
 SPHX_XMSS_SIGNATURE_SIZE      = WOTS_TW_CHAINS_SIZE + 16 * SPHX_XMSS_HEIGHT
 HYPERTREE_SIGNATURE_SIZE      = SPHX_LAYER_COUNT * SPHX_XMSS_SIGNATURE_SIZE
-FXMSS_SIGNATURE_SIZE_MIN      = 2 + WOTS_C_CHAINS_SIZE + 16
-FXMSS_SIGNATURE_SIZE_MAX      = 2 + WOTS_C_CHAINS_SIZE + 16 * FXMSS_HEIGHT
-SHRINCS_SF_SIGNATURE_SIZE_MIN = 1 + 16 + 1 + FXMSS_SIGNATURE_SIZE_MIN
-SHRINCS_SF_SIGNATURE_SIZE_MAX = 1 + 16 + ceildiv(FXMSS_INDEX_BITS, 8) + FXMSS_SIGNATURE_SIZE_MAX
+FXMSS_SIGNATURE_SIZE_MIN      = WOTS_C_SIGNATURE_SIZE + 16
+FXMSS_SIGNATURE_SIZE_MAX      = WOTS_C_SIGNATURE_SIZE + 16 * FXMSS_HEIGHT
+SHRINCS_SF_SIGNATURE_SIZE_MIN = 1 + 16 + WOTS_C_SIGNATURE_SIZE + SFS_COLD_Y_SIZE
+SHRINCS_SF_SIGNATURE_SIZE_MAX = (
+  1 + 16 + ceildiv(FXMSS_INDEX_BITS, 8) + FXMSS_SIGNATURE_SIZE_MAX + SFS_AUX_SIZE
+)
 FORS_DIGEST_SIZE              = ceildiv(SPHX_FORS_COUNT * SPHX_FORS_HEIGHT, 8)
 FORS_SIGNATURE_SIZE           = 16 * SPHX_FORS_COUNT * (SPHX_FORS_HEIGHT + 1)
 SPHX_TREE_INDEX_BITS          = SPHX_XMSS_HEIGHT * (SPHX_LAYER_COUNT - 1)
@@ -146,7 +158,7 @@ SPHX_DIGEST_PREFIX_SIZE       = (
   FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE + SPHX_DIGEST_LEAF_INDEX_SIZE
 )
 SPHX_SIGNATURE_SIZE           = 16 + FORS_SIGNATURE_SIZE + HYPERTREE_SIGNATURE_SIZE
-SHRINCS_SL_SIGNATURE_SIZE     = 1 + SPHX_SIGNATURE_SIZE
+SHRINCS_SL_SIGNATURE_SIZE     = 1 + SFS_AUX_SIZE + SPHX_SIGNATURE_SIZE
 
 # The stateless digest fields must fit in the 32-byte H_msg_sl output.
 assert SPHX_DIGEST_PREFIX_SIZE <= 32
@@ -483,22 +495,66 @@ def H(pk_seed: Bytes[16], ADRS: Union[XmssTree, FxmssTree, ForsTree], M_2: Bytes
   """
   return sha256(pk_seed + zeros(48) + ADRS.serialize() + M_2)[:16]
 
-def H_grind(pk_seed: Bytes[16], ADRS: WotsCGrind, digest: Bytes[32], counter: UInt16) -> Bytes[16]:
+def H_cold(cold_sf_root: Bytes[16], pk_seed_sl: Bytes[16], sl_root: Bytes[16]) -> Bytes[SFS_COLD_Y_SIZE]:
   """
-  The `H_grind` tweaked hash function. Hashes a 32-byte `digest` and a grinding `counter` to produce
-  a candidate for WOTS+C.
+  The `H_cold` sibling commitment function. Compresses the cold stateful FXMSS root, stateless
+  public seed, and stateless root into a mandatory 20-byte (160-bit) sibling commitment `Y`.
+
+  - Inputs:
+    - `cold_sf_root`: the 16-byte root hash of the cold stateful FXMSS tree.
+    - `pk_seed_sl`: the 16-byte public seed used by the cold FXMSS and stateless subtrees.
+    - `sl_root`: the 16-byte root hash of the stateless root tree.
+  - Output:
+    - a 20-byte sibling commitment `Y`.
+  """
+  return sha256(TAG_COLD_Y + cold_sf_root + pk_seed_sl + sl_root)[:SFS_COLD_Y_SIZE]
+
+def H_seed(Y: Bytes[SFS_COLD_Y_SIZE]) -> Bytes[16]:
+  """
+  The `H_seed` Seed-from-Sibling derivation function. Deterministically derives the 16-byte
+  domain-separation seed `seed_0` for the hot depth-0 leaf `L0` from the 20-byte sibling
+  commitment `Y`.
+
+  - Inputs:
+    - `Y`: the 20-byte sibling commitment produced by `H_cold`.
+  - Output:
+    - a 16-byte public seed `seed_0`.
+  """
+  return sha256(TAG_SEED0 + Y)[:16]
+
+def H_pk(l0_pk: Bytes[16], Y: Bytes[SFS_COLD_Y_SIZE]) -> Bytes[SHRINCS_PUBKEY_SIZE]:
+  """
+  The `H_pk` public-key commitment function. Combines the 16-byte hot leaf `L0` public key and
+  the 20-byte sibling commitment `Y` into a 32-byte SHRINCS public key `PK_hash`.
+
+  - Inputs:
+    - `l0_pk`: the 16-byte WOTS+C public key of the hot depth-0 leaf `L0`.
+    - `Y`: the 20-byte sibling commitment produced by `H_cold`.
+  - Output:
+    - a 32-byte SHRINCS public key `PK_hash`.
+  """
+  return sha256(TAG_PK_V1 + l0_pk + Y)
+
+def H_grind(pk_seed: Bytes[16], ADRS: WotsCGrind, digest: Bytes[32], counter: UInt32) -> Bytes[32]:
+  """
+  The `H_grind` tweaked hash function. Hashes a 32-byte `digest` and a `WOTS_C_COUNTER_SIZE`-byte
+  grinding `counter` to produce a full 32-byte candidate digest for base-`WOTS_C_BASE` WOTS+C.
 
   - Inputs:
     - `pk_seed`: a 16-byte public seed.
     - `ADRS`: a `WotsCGrind` address, of which only the leading 10 bytes are hashed.
     - `digest`: a 32-byte digest.
-    - `counter`: a 16-bit unsigned integer.
+    - `counter`: an unsigned integer in `[0, 2**(8 * WOTS_C_COUNTER_SIZE))`.
   - Output:
-    - a 16-byte hash.
+    - a 32-byte hash.
 
   This function is only used in the stateful path, and by both the signer and the verifier.
   """
-  return sha256(pk_seed + zeros(48) + ADRS.serialize()[:10] + digest + zeros(8) + to_bytes(counter, 2))[:16]
+  assert counter < 2**(8 * WOTS_C_COUNTER_SIZE)
+  return sha256(
+    pk_seed + zeros(48) + ADRS.serialize()[:10] + digest + zeros(7)
+    + to_bytes(counter, WOTS_C_COUNTER_SIZE)
+  )
 
 def PRF(
     pk_seed: Bytes[16], sk_seed: Bytes[16], ADRS: Union[WotsTwPrf, WotsCPrf, ForsPrf]
@@ -519,16 +575,17 @@ def PRF(
   return sha256(pk_seed + zeros(48) + ADRS.serialize() + sk_seed)[:16]
 
 def H_msg_sl(
-    R: Bytes[16], pk_seed: Bytes[16], sl_root: Bytes[16], M: Bytes[:2**61 - 1 - 48]
+    R: Bytes[16], pk_seed: Bytes[16], pk_hash: Bytes[SHRINCS_PUBKEY_SIZE], M: Bytes[:2**61 - 1 - 64]
 ) -> Bytes[32]:
   """
-  The `H_msg_sl` message hash function. Produces the 32-byte signing digest for the stateless path.
+  The `H_msg_sl` message hash function. Produces the 32-byte signing digest for the stateless path,
+  binding the 32-byte SHRINCS public key hash `pk_hash`.
 
   - Inputs:
     - `R`: a 16-byte randomizer.
     - `pk_seed`: a 16-byte public seed.
-    - `sl_root`: the 16-byte stateless root hash.
-    - `M`: a message of at most `2**61 - 1 - 48` bytes.
+    - `pk_hash`: the 32-byte SHRINCS public key hash.
+    - `M`: a message of at most `2**61 - 1 - 64` bytes.
   - Output:
     - a 32-byte hash.
 
@@ -536,35 +593,33 @@ def H_msg_sl(
 
   Note that `pk_seed` is not padded in this keyed hash function.
   """
-  return sha256(R + pk_seed + sha256(R + pk_seed + sl_root + M) + zeros(4))
+  return sha256(R + pk_seed + sha256(R + pk_seed + pk_hash + M) + zeros(4))
 
 def H_msg_sf(
     R: Bytes[16],
-    pk_seed: Bytes[16],
-    sf_root: Bytes[16],
+    pk_hash: Bytes[SHRINCS_PUBKEY_SIZE],
     leaf_height: UInt8,
     leaf_index: UInt32,
     M: Bytes[:2**61 - 1 - 57],
 ) -> Bytes[32]:
   """
-  The `H_msg_sf` message hash function. Produces the 32-byte signing digest for the stateful path.
+  The `H_msg_sf` message hash function. Produces the 32-byte signing digest for the stateful path,
+  binding the 32-byte SHRINCS public key `pk_hash` and signing leaf position.
 
   - Inputs:
     - `R`: a 16-byte randomizer.
-    - `pk_seed`: a 16-byte public seed.
-    - `sf_root`: the 16-byte stateful root hash.
-    - `leaf_height`: an 8-bit unsigned integer, the height of the signing leaf.
+    - `pk_hash`: the 32-byte SHRINCS public key hash.
+    - `leaf_height`: an 8-bit unsigned integer, the height of the signing leaf (`FXMSS_HEIGHT`
+      for hot leaf `L0`).
     - `leaf_index`: a 32-bit unsigned integer, the index of the signing leaf.
     - `M`: a message of at most `2**61 - 1 - 57` bytes.
   - Output:
     - a 32-byte hash.
 
   This function is only used in the stateful path, and by both the signer and the verifier.
-
-  Note that `pk_seed` is not padded in this tweakable hash function.
   """
   leaf = to_bytes(leaf_height, 1) + to_bytes(leaf_index, 8)
-  return sha256(R + pk_seed + sha256(R + pk_seed + sf_root + leaf + M) + leaf)
+  return sha256(R + pk_hash + sha256(R + pk_hash + leaf + M) + leaf)
 
 def PRF_msg_sl(sk_prf: Bytes[16], opt_rand: Bytes[16], M: Bytes[:2**61 - 1 - 64 - 16]) -> Bytes[16]:
   """
@@ -588,10 +643,10 @@ def PRF_msg_sl(sk_prf: Bytes[16], opt_rand: Bytes[16], M: Bytes[:2**61 - 1 - 64 
 
 def PRF_msg_sf(
     sk_prf: Bytes[16],
-    pk_seed: Bytes[16],
+    pk_hash: Bytes[SHRINCS_PUBKEY_SIZE],
     leaf_height: UInt8,
     leaf_index: UInt32,
-    M: Bytes[:2**61 - 1 - 64 - 25],
+    M: Bytes[:2**61 - 1 - 64 - 41],
 ) -> Bytes[16]:
   """
   The `PRF_msg_sf` function. Derives the per-message randomizer for the stateful path via
@@ -599,17 +654,17 @@ def PRF_msg_sf(
 
   - Inputs:
     - `sk_prf`: a 16-byte secret.
-    - `pk_seed`: a 16-byte public seed.
+    - `pk_hash`: the 32-byte SHRINCS public key hash.
     - `leaf_height`: an 8-bit unsigned integer, the height of the signing leaf.
     - `leaf_index`: a 32-bit unsigned integer, the index of the signing leaf.
-    - `M`: a message of at most `2**61 - 1 - 64 - 25` bytes.
+    - `M`: a message of at most `2**61 - 1 - 64 - 41` bytes.
   - Output:
     - a 16-byte hash.
 
   This function is only used in the stateful path, and only by the signer.
   """
   leaf = to_bytes(leaf_height, 1) + to_bytes(leaf_index, 8)
-  return hmac_sha256(key=sk_prf + replicate(0xFF, 48), message=pk_seed + leaf + M)[:16]
+  return hmac_sha256(key=sk_prf + replicate(0xFF, 48), message=pk_hash + leaf + M)[:16]
 
 
 #  Winternitz algorithms
@@ -671,9 +726,9 @@ def wots_c_chain_iter(
   - Inputs:
     - `node`: a 16-byte hash.
     - `start`: a 32-bit unsigned integer, the index of `node` in its hash chain, less than
-      `2**WOTS_C_CHAIN_BITS`.
+      `WOTS_C_BASE`.
     - `stop`: a 32-bit unsigned integer, the final chain index, at least `start` and at most
-      `2**WOTS_C_CHAIN_BITS - 1`.
+      `WOTS_C_BASE - 1`.
     - `pk_seed`: a 16-byte public seed.
     - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
     - `node_index`: a 32-bit unsigned integer, the index of the WOTS+C leaf in the FXMSS tree.
@@ -683,7 +738,7 @@ def wots_c_chain_iter(
 
   This function is only used in the stateful path, and by both the signer and the verifier.
   """
-  assert start <= stop < 2**WOTS_C_CHAIN_BITS
+  assert start <= stop < WOTS_C_BASE
 
   for j in range(start, stop):
     node = F(pk_seed, WotsCHash(node_height, node_index, chain_index, j), node)
@@ -833,26 +888,33 @@ def wots_c_map_digest(
     message_digest: Bytes[32],
     node_height: UInt8,
     node_index: UInt32,
-    counter: UInt16,
+    counter: UInt32,
 ) -> Optional[Array[UInt16, WOTS_C_CHAIN_COUNT]]:
   """
-  The WOTS+C digest map function. Evaluates a grinding `counter` and returns the constant-sum
-  index set it yields, or null if the counter is invalid.
+  The WOTS+C digest map function. Evaluates a grinding `counter` by reducing the 256-bit
+  `H_grind` output modulo `WOTS_C_MODULUS` into `WOTS_C_CHAIN_COUNT` base-`WOTS_C_BASE`
+  digits, returning the index set if it sums to `WOTS_C_CONSTANT_SUM`, or null otherwise.
 
   - Inputs:
     - `pk_seed`: a 16-byte public seed.
     - `message_digest`: a 32-byte intermediate message digest (from `H_msg_sf`).
     - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
     - `node_index`: a 32-bit unsigned integer, the index of the WOTS+C leaf in the FXMSS tree.
-    - `counter`: a 16-bit unsigned integer.
+    - `counter`: an unsigned integer in `[0, 2**(8 * WOTS_C_COUNTER_SIZE))`.
   - Output:
-    - a constant-sum set of hash chain indexes (`WOTS_C_CHAIN_COUNT` `WOTS_C_CHAIN_BITS`-bit
-      unsigned integers, each in `[0, 2**WOTS_C_CHAIN_BITS)`), or null.
+    - a constant-sum set of hash chain indexes (`WOTS_C_CHAIN_COUNT` integers, each in
+      `[0, WOTS_C_BASE)`), or null.
 
   This function is only used in the stateful path, and by both the signer and the verifier.
   """
+  assert counter < 2**(8 * WOTS_C_COUNTER_SIZE)
   hashed = H_grind(pk_seed, WotsCGrind(node_height, node_index), message_digest, counter)
-  indexes = base_2b(hashed, WOTS_C_CHAIN_BITS, WOTS_C_CHAIN_COUNT)
+  # Reduce the full 256-bit digest modulo 24**28 (~2^128.38) so the base-24 bias is < 2^-128.
+  value = from_bytes(hashed) % WOTS_C_MODULUS
+  indexes = [0] * WOTS_C_CHAIN_COUNT
+  for i in range(WOTS_C_CHAIN_COUNT - 1, -1, -1):
+    indexes[i] = value % WOTS_C_BASE
+    value //= WOTS_C_BASE
   if sum(indexes) == WOTS_C_CONSTANT_SUM:
     return indexes
   else:
@@ -860,10 +922,10 @@ def wots_c_map_digest(
 
 def wots_c_grind_to_constant_sum(
     pk_seed: Bytes[16], message_digest: Bytes[32], node_height: UInt8, node_index: UInt32
-) -> Result[tuple[UInt16, Array[UInt16, WOTS_C_CHAIN_COUNT]], WotsCGrindExhausted]:
+) -> Result[tuple[UInt32, Array[UInt16, WOTS_C_CHAIN_COUNT]], WotsCGrindExhausted]:
   """
-  The WOTS+C grinding function. Grinds up to `2**16` counters until one maps `message_digest` to a
-  constant-sum index set, returning the lowest such counter and its index set.
+  The WOTS+C grinding function. Grinds up to `2**(8 * WOTS_C_COUNTER_SIZE)` counters until one maps
+  `message_digest` to a constant-sum index set, returning the lowest such counter and its index set.
 
   - Inputs:
     - `pk_seed`: a 16-byte public seed.
@@ -871,14 +933,15 @@ def wots_c_grind_to_constant_sum(
     - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
     - `node_index`: a 32-bit unsigned integer, the index of the WOTS+C leaf in the FXMSS tree.
   - Outputs:
-    - the smallest valid grinding `counter`: a 16-bit unsigned integer.
-    - the constant-sum set of hash chain indexes it yields: `WOTS_C_CHAIN_COUNT`
-      `WOTS_C_CHAIN_BITS`-bit unsigned integers, each in `[0, 2**WOTS_C_CHAIN_BITS)`.
+    - the smallest valid grinding `counter`: an unsigned integer in
+      `[0, 2**(8 * WOTS_C_COUNTER_SIZE))`.
+    - the constant-sum set of hash chain indexes it yields: `WOTS_C_CHAIN_COUNT` integers, each
+      in `[0, WOTS_C_BASE)`.
     - or `Err(WotsCGrindExhausted())`, in place of both.
 
   This function is only used in the stateful path, and only by the signer.
   """
-  for i in range(2**16):
+  for i in range(2**(8 * WOTS_C_COUNTER_SIZE)):
     indexes = wots_c_map_digest(pk_seed, message_digest, node_height, node_index, i)
     if indexes is not None:
       return (i, indexes)
@@ -916,7 +979,7 @@ def wots_c_pubkey_gen(
       WotsCPrf(node_height, node_index, tree_shape, tree_depth, i)
     )
     wots_pk[i] = wots_c_chain_iter(
-      sk, 0, 2**WOTS_C_CHAIN_BITS - 1, pk_seed, node_height, node_index, i
+      sk, 0, WOTS_C_BASE - 1, pk_seed, node_height, node_index, i
     )
 
   return T_sf(pk_seed, WotsCPk(node_height, node_index), concat(wots_pk))
@@ -929,7 +992,7 @@ def wots_c_sign(
     node_index: UInt32,
     tree_shape: UInt8,
     tree_depth: UInt8,
-) -> Result[Bytes[2 + WOTS_C_CHAINS_SIZE], WotsCGrindExhausted]:
+) -> Result[Bytes[WOTS_C_SIGNATURE_SIZE], WotsCGrindExhausted]:
   """
   The WOTS+C signing function. Produces a WOTS+C signature on a 32-byte `message_digest`, with the
   leaf at `node_height` and `node_index` in the FXMSS tree.
@@ -943,7 +1006,7 @@ def wots_c_sign(
     - `tree_shape`: an 8-bit unsigned integer, the FXMSS tree shape.
     - `tree_depth`: an 8-bit unsigned integer, the depth of the FXMSS tree.
   - Output:
-    - a `2 + WOTS_C_CHAINS_SIZE`-byte signature, or `Err(WotsCGrindExhausted())`.
+    - a `WOTS_C_SIGNATURE_SIZE`-byte signature, or `Err(WotsCGrindExhausted())`.
 
   This function is only used in the stateful path, and only by the signer.
   """
@@ -962,10 +1025,10 @@ def wots_c_sign(
     signature[i] = wots_c_chain_iter(
       sk, 0, indexes[i], pk_seed, node_height, node_index, i
     )
-  return to_bytes(counter, 2) + concat(signature)
+  return to_bytes(counter, WOTS_C_COUNTER_SIZE) + concat(signature)
 
 def wots_c_pubkey_from_sig(
-    signature: Bytes[2 + WOTS_C_CHAINS_SIZE],
+    signature: Bytes[WOTS_C_SIGNATURE_SIZE],
     message_digest: Bytes[32],
     pk_seed: Bytes[16],
     node_height: UInt8,
@@ -976,7 +1039,7 @@ def wots_c_pubkey_from_sig(
   `message_digest`.
 
   - Inputs:
-    - `signature`: a `2 + WOTS_C_CHAINS_SIZE`-byte signature.
+    - `signature`: a `WOTS_C_SIGNATURE_SIZE`-byte signature.
     - `message_digest`: a 32-byte message digest.
     - `pk_seed`: a 16-byte public seed.
     - `node_height`: an 8-bit unsigned integer, the height of the WOTS+C leaf in the FXMSS tree.
@@ -986,7 +1049,7 @@ def wots_c_pubkey_from_sig(
 
   This function is only used in the stateful path, and only by the verifier.
   """
-  counter = from_bytes(signature[0:2])
+  counter = from_bytes(signature[0:WOTS_C_COUNTER_SIZE])
   indexes = wots_c_map_digest(pk_seed, message_digest, node_height, node_index, counter)
 
   # Reject if counter doesn't satisfy the constant-sum requirement.
@@ -996,8 +1059,8 @@ def wots_c_pubkey_from_sig(
   wots_pk = [b''] * WOTS_C_CHAIN_COUNT
   for i in range(WOTS_C_CHAIN_COUNT):
     wots_pk[i] = wots_c_chain_iter(
-      signature[2+i*16 : 2+(i+1)*16], indexes[i], 2**WOTS_C_CHAIN_BITS - 1, pk_seed,
-      node_height, node_index, i
+      signature[WOTS_C_COUNTER_SIZE+i*16 : WOTS_C_COUNTER_SIZE+(i+1)*16],
+      indexes[i], WOTS_C_BASE - 1, pk_seed, node_height, node_index, i
     )
 
   return T_sf(pk_seed, WotsCPk(node_height, node_index), concat(wots_pk))
@@ -1169,17 +1232,16 @@ def hypertree_sign(
 
   return concat(sig)
 
-def hypertree_verify(
+def hypertree_pubkey_from_sig(
     message: Bytes[16],
     signature: Bytes[HYPERTREE_SIGNATURE_SIZE],
     pk_seed: Bytes[16],
     tree_index: UInt64,
     leaf_index: UInt32,
-    sl_root: Bytes[16],
-) -> bool:
+) -> Bytes[16]:
   """
-  The hypertree verification function. Recovers the hypertree root from a `signature` and compares
-  it against `sl_root`.
+  The hypertree verification function. Recovers the stateless root-tree root `sl_root` from a
+  `signature` on `message`.
 
   - Inputs:
     - `message`: a 16-byte message.
@@ -1187,13 +1249,12 @@ def hypertree_verify(
     - `pk_seed`: a 16-byte public seed.
     - `tree_index`: a 64-bit unsigned integer, the index (from the left) of the bottom-layer XMSS tree to sign with.
     - `leaf_index`: a 32-bit unsigned integer, the index (from the left) of the WOTS-TW key in the bottom-layer XMSS tree to sign with.
-    - `sl_root`: the 16-byte root hash of the stateless root tree.
   - Output:
-    - a boolean indicating if the signature is valid.
+    - a 16-byte recovered stateless root hash.
 
   This function is only used in the stateless path, and only by the verifier.
 
-  Corresponds to SLH-DSA Algorithm 13[^slhdsa].
+  Corresponds to the root-recovery core of SLH-DSA Algorithm 13[^slhdsa].
   """
   assert tree_index < 2**SPHX_TREE_INDEX_BITS
   assert leaf_index < 2**SPHX_XMSS_HEIGHT
@@ -1204,7 +1265,7 @@ def hypertree_verify(
     leaf_index = tree_index % (2**SPHX_XMSS_HEIGHT)
     tree_index >>= SPHX_XMSS_HEIGHT
 
-  return message == sl_root
+  return message
 
 
 #  FXMSS algorithms
@@ -1287,7 +1348,8 @@ def fxmss_sign(
       `FXMSS_SHAPE_UNBALANCED` or `FXMSS_SHAPE_BALANCED`.
     - `tree_depth`: an 8-bit unsigned integer, the depth of the FXMSS tree.
   - Output:
-    - a `2 + 16 * (WOTS_C_CHAIN_COUNT + FXMSS_HEIGHT - leaf_height)`-byte signature, or `Err(WotsCGrindExhausted())`.
+    - a `WOTS_C_SIGNATURE_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)`-byte signature, or
+      `Err(WotsCGrindExhausted())`.
 
   This function is only used in the stateful path, and only by the signer.
   """
@@ -1337,7 +1399,7 @@ def fxmss_pubkey_from_sig(
     - `leaf_height`: an 8-bit unsigned integer, the height of the WOTS+C signing leaf.
     - `signature`: a signature of length proportional to the leaf depth
       `FXMSS_HEIGHT - leaf_height`. Specifically:
-      `len(signature) == 2 + 16 * (WOTS_C_CHAIN_COUNT + FXMSS_HEIGHT - leaf_height)`.
+      `len(signature) == WOTS_C_SIGNATURE_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)`.
     - `message_digest`: a 32-byte message digest.
     - `pk_seed`: a 16-byte public seed.
   - Output:
@@ -1349,10 +1411,10 @@ def fxmss_pubkey_from_sig(
   This function is only used in the stateful path, and only by the verifier.
   """
   # The authentication path has one node per level.
-  assert len(signature) == 2 + WOTS_C_CHAINS_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)
+  assert len(signature) == WOTS_C_SIGNATURE_SIZE + 16 * (FXMSS_HEIGHT - leaf_height)
 
-  wots_sig = signature[0 : 2+WOTS_C_CHAINS_SIZE]
-  xmss_auth = signature[2+WOTS_C_CHAINS_SIZE : len(signature)]
+  wots_sig = signature[0 : WOTS_C_SIGNATURE_SIZE]
+  xmss_auth = signature[WOTS_C_SIGNATURE_SIZE : len(signature)]
   leaf_depth = FXMSS_HEIGHT - leaf_height
 
   node = wots_c_pubkey_from_sig(
@@ -1561,7 +1623,7 @@ def fors_pubkey_from_sig(
 #  SLH-DSA algorithms
 
 def slh_dsa_digest_message(
-    R: Bytes[16], pk_seed: Bytes[16], sl_root: Bytes[16], message: Bytes[:2**61 - 1 - 48]
+    R: Bytes[16], pk_seed: Bytes[16], pk_hash: Bytes[SHRINCS_PUBKEY_SIZE], message: Bytes[:2**61 - 1 - 64]
 ) -> tuple[Bytes[FORS_DIGEST_SIZE], UInt64, UInt32]:
   """
   The SLH-DSA message hashing function. Derives the FORS message digest, bottom-layer XMSS tree
@@ -1570,8 +1632,8 @@ def slh_dsa_digest_message(
   - Inputs:
     - `R`: a 16-byte randomizer.
     - `pk_seed`: a 16-byte public seed.
-    - `sl_root`: the 16-byte root hash of the stateless root tree.
-    - `message`: a message of at most `2**61 - 1 - 48` bytes.
+    - `pk_hash`: the 32-byte SHRINCS public key hash.
+    - `message`: a message of at most `2**61 - 1 - 64` bytes.
   - Outputs:
     - a `FORS_DIGEST_SIZE`-byte message digest, ready for use by FORS.
     - a 64-bit unsigned integer, a pseudorandomly selected index of a bottom-layer XMSS tree,
@@ -1581,7 +1643,7 @@ def slh_dsa_digest_message(
 
   This function is only used in the stateless path, and by both the signer and the verifier.
   """
-  digest = H_msg_sl(R, pk_seed, sl_root, message)
+  digest = H_msg_sl(R, pk_seed, pk_hash, message)
 
   fors_digest = digest[:FORS_DIGEST_SIZE]
 
@@ -1595,18 +1657,19 @@ def slh_dsa_digest_message(
 
 
 def slh_dsa_sign(
-    message: Bytes[:2**61 - 1 - 64 - 16 - 2 - 255],
+    message: Bytes[:2**61 - 1 - 64 - 16 - 32 - 2 - 255],
     ctx: Bytes[:255],
     sk_seed: Bytes[16],
     sk_prf: Bytes[16],
     pk_seed: Bytes[16],
-    sl_root: Bytes[16],
+    pk_hash: Bytes[SHRINCS_PUBKEY_SIZE],
     opt_rand: Optional[Bytes[16]],
 ) -> Bytes[SPHX_SIGNATURE_SIZE]:
   """
   The SLH-DSA signing function. Signs `message` with `sk_seed`, prepending the context `ctx`;
   uses `pk_seed` as the public seed, derives the randomizer from `sk_prf`/`opt_rand`, and binds the
-  signature to `sl_root`. Verifiers must use `slh_dsa_verify` with the same `ctx`.
+  signature to `pk_hash`. Verifiers recover `sl_root` via `slh_dsa_pubkey_from_sig` with the same
+  `ctx` and `pk_hash`.
 
   When `opt_rand` is `None`, the algorithm uses `pk_seed` in its place, resulting in the
   _deterministic variant_ of SLH-DSA.
@@ -1615,12 +1678,12 @@ def slh_dsa_sign(
   hypertree signature, all concatenated together.
 
   - Inputs:
-    - `message`: a message of at most `2**61 - 1 - 64 - 16 - 2 - 255` bytes.
+    - `message`: a message of at most `2**61 - 1 - 64 - 16 - 32 - 2 - 255` bytes.
     - `ctx`: a context of at most 255 bytes.
     - `sk_seed`: a 16-byte secret.
     - `sk_prf`: a 16-byte secret.
     - `pk_seed`: a 16-byte public seed.
-    - `sl_root`: the 16-byte root hash of the stateless root tree.
+    - `pk_hash`: the 32-byte SHRINCS public key hash.
     - `opt_rand`: 16 bytes of additional randomness, or `None` for deterministic signing.
   - Output:
     - a `SPHX_SIGNATURE_SIZE`-byte signature.
@@ -1634,8 +1697,8 @@ def slh_dsa_sign(
   if opt_rand is None:
     opt_rand = pk_seed # deterministic mode
 
-  R = PRF_msg_sl(sk_prf, opt_rand, contextualized_msg)
-  fors_digest, tree_index, leaf_index = slh_dsa_digest_message(R, pk_seed, sl_root, contextualized_msg)
+  R = PRF_msg_sl(sk_prf, opt_rand, pk_hash + contextualized_msg)
+  fors_digest, tree_index, leaf_index = slh_dsa_digest_message(R, pk_seed, pk_hash, contextualized_msg)
 
   fors_signature = fors_sign(fors_digest, sk_seed, pk_seed, 0, tree_index, leaf_index)
   fors_pubkey = fors_pubkey_from_sig(
@@ -1645,68 +1708,69 @@ def slh_dsa_sign(
 
   return R + fors_signature + hypertree_signature
 
-def slh_dsa_verify(
-    message: Bytes[:2**61 - 1 - 48 - 2 - 255],
-    signature: bytes,
+def slh_dsa_pubkey_from_sig(
+    message: Bytes[:2**61 - 1 - 64 - 2 - 255],
+    signature: Bytes[SPHX_SIGNATURE_SIZE],
     ctx: Bytes[:255],
     pk_seed: Bytes[16],
-    sl_root: Bytes[16],
-) -> bool:
+    pk_hash: Bytes[SHRINCS_PUBKEY_SIZE],
+) -> Bytes[16]:
   """
-  The SLH-DSA verification function. Recovers the root-tree root from a `signature` on `message`
-  (with context `ctx`) and checks it against `sl_root`. Signatures must be produced via
-  `slh_dsa_sign` with the same `ctx`.
+  The SLH-DSA root-recovery function. Recovers the stateless root-tree root `sl_root` from a
+  `SPHX_SIGNATURE_SIZE`-byte `signature` on `message` (with context `ctx` and `pk_hash`), so
+  `shrincs_verify` can recompute `Y = H_cold(cold_sf_root, pk_seed, sl_root)` and check `PK_hash`.
 
   - Inputs:
-    - `message`: a message of at most `2**61 - 1 - 48 - 2 - 255` bytes.
-    - `signature`: a candidate signature, of any length. Any length other than
-      `SPHX_SIGNATURE_SIZE` is not a signature, and is rejected.
+    - `message`: a message of at most `2**61 - 1 - 64 - 2 - 255` bytes.
+    - `signature`: a `SPHX_SIGNATURE_SIZE`-byte stateless signature payload (length validated by
+      `shrincs_verify`).
     - `ctx`: a context of at most 255 bytes.
     - `pk_seed`: a 16-byte public seed.
-    - `sl_root`: the 16-byte root hash of the stateless root tree.
+    - `pk_hash`: the 32-byte SHRINCS public key hash.
   - Output:
-    - a boolean indicating if the signature is valid.
+    - the recovered 16-byte `sl_root`.
 
   This function is only used in the stateless path, and only by the verifier.
 
-  Corresponds to SLH-DSA Algorithm 24[^slhdsa].
+  Corresponds to the root-recovery core of SLH-DSA Algorithm 24[^slhdsa].
   """
-  if len(signature) != SPHX_SIGNATURE_SIZE:
-    return False
-
   contextualized_msg = to_bytes(0, 1) + to_bytes(len(ctx), 1) + ctx + message
 
   R = signature[0:16]
   fors_signature = signature[16 : 16 + FORS_SIGNATURE_SIZE]
   hypertree_signature = signature[16 + FORS_SIGNATURE_SIZE : SPHX_SIGNATURE_SIZE]
 
-  fors_digest, tree_index, leaf_index = slh_dsa_digest_message(R, pk_seed, sl_root, contextualized_msg)
+  fors_digest, tree_index, leaf_index = slh_dsa_digest_message(R, pk_seed, pk_hash, contextualized_msg)
 
   fors_pubkey = fors_pubkey_from_sig(
     fors_signature, fors_digest, pk_seed, 0, tree_index, leaf_index
   )
-  return hypertree_verify(fors_pubkey, hypertree_signature, pk_seed, tree_index, leaf_index, sl_root)
+  return hypertree_pubkey_from_sig(fors_pubkey, hypertree_signature, pk_seed, tree_index, leaf_index)
 
 
 #  SHRINCS algorithms
 
 def shrincs_keygen(
     seed: Bytes[48], sf_structure: Bytes[2]
-) -> Result[tuple[Bytes[82], Bytes[48]], InvalidFxmssStructure]:
+) -> Result[tuple[Bytes[SHRINCS_SECKEY_SIZE], Bytes[SHRINCS_PUBKEY_SIZE]], InvalidFxmssStructure]:
   """
-  The SHRINCS key generation function. Computes the secret and public keys from a 48-byte `seed`
-  and the stateful tree `sf_structure`.
+  The SHRINCS key generation function using Seed-from-Sibling. Builds the cold subtrees
+  (`sl_root` and `cold_sf_root`) first under `pk_seed_sl`, commits them into the mandatory
+  20-byte sibling commitment `Y = H_cold(cold_sf_root, pk_seed_sl, sl_root)`, derives the hot
+  depth-0 seed `seed_0 = H_seed(Y)`, computes the hot `L0` WOTS+C public key under `seed_0`,
+  and returns the 32-byte public key `PK_hash = H_pk(l0_pk, Y)`.
 
   - Inputs:
     - `seed`: a 48-byte cryptographically random seed.[^seed]
-    - `sf_structure`: a 2-byte FXMSS structure, with a shape byte followed by a depth byte.
+    - `sf_structure`: a 2-byte FXMSS structure, with a shape byte followed by a depth byte in
+      `[1, FXMSS_HEIGHT]` (or `[1, BXMSS_MAX_DEPTH]` for balanced trees).
       See [Tree Shapes](#tree-shapes) for the supported shapes and depths.
   - Output:
-    - a pair consisting of an 82-byte SHRINCS secret key and a 48-byte SHRINCS public key,
-      or `Err(InvalidFxmssStructure())`.
+    - a pair consisting of a `SHRINCS_SECKEY_SIZE`-byte (150-byte) SHRINCS secret key and a
+      `SHRINCS_PUBKEY_SIZE`-byte (32-byte) SHRINCS public key, or `Err(InvalidFxmssStructure())`.
 
-  This function returns `Err(InvalidFxmssStructure())` for an unknown FXMSS shape, a balanced
-  FXMSS tree depth above `BXMSS_MAX_DEPTH`, or a depth of zero (balanced or unbalanced).
+  This function returns `Err(InvalidFxmssStructure())` for an unknown FXMSS shape, a depth of zero,
+  a depth above `FXMSS_HEIGHT`, or a balanced FXMSS tree depth above `BXMSS_MAX_DEPTH`.
 
   > [!WARNING]
   > The `sf_structure` argument, consisting of a shape byte followed by a depth byte `d`, must come
@@ -1718,52 +1782,58 @@ def shrincs_keygen(
   tree_shape, tree_depth = sf_structure
   if tree_shape != FXMSS_SHAPE_UNBALANCED and tree_shape != FXMSS_SHAPE_BALANCED:
     return Err(InvalidFxmssStructure())
-  if tree_depth == 0:
+  if tree_depth == 0 or tree_depth > FXMSS_HEIGHT:
     return Err(InvalidFxmssStructure())
   if tree_shape == FXMSS_SHAPE_BALANCED and tree_depth > BXMSS_MAX_DEPTH:
     return Err(InvalidFxmssStructure())
 
-  sk_seed = seed[0:16]
-  sk_prf  = seed[16:32]
-  pk_seed = seed[32:48]
+  sk_seed    = seed[0:16]
+  sk_prf     = seed[16:32]
+  pk_seed_sl = seed[32:48]
 
-  sl_root = xmss_node(sk_seed, 0, SPHX_XMSS_HEIGHT, pk_seed, SPHX_LAYER_COUNT - 1, 0)
-  sf_root = fxmss_node(sk_seed, 0, FXMSS_HEIGHT, pk_seed, tree_shape, tree_depth)
+  sl_root = xmss_node(sk_seed, 0, SPHX_XMSS_HEIGHT, pk_seed_sl, SPHX_LAYER_COUNT - 1, 0)
+  cold_sf_root = fxmss_node(sk_seed, 0, FXMSS_HEIGHT, pk_seed_sl, tree_shape, tree_depth)
+  Y = H_cold(cold_sf_root, pk_seed_sl, sl_root)
+  seed_0 = H_seed(Y)
+  l0_pk = wots_c_pubkey_gen(sk_seed, seed_0, FXMSS_HEIGHT, 0, tree_shape, tree_depth)
+  pk_hash = H_pk(l0_pk, Y)
 
-  shrincs_seckey = sk_seed + sk_prf + pk_seed + sl_root + sf_structure + sf_root
-  shrincs_pubkey = pk_seed + sl_root + sf_root
-  return (shrincs_seckey, shrincs_pubkey)
+  shrincs_seckey = (
+    sk_seed + sk_prf + pk_seed_sl + sl_root + sf_structure + cold_sf_root + l0_pk + Y + pk_hash
+  )
+  return (shrincs_seckey, pk_hash)
 
-def shrincs_pubkey_from_seckey(shrincs_seckey: Bytes[82]) -> Bytes[48]:
+def shrincs_pubkey_from_seckey(shrincs_seckey: Bytes[SHRINCS_SECKEY_SIZE]) -> Bytes[SHRINCS_PUBKEY_SIZE]:
   """
-  Extracts the public key from a serialized SHRINCS secret key by concatenating the stored
-  `pk_seed`, `sl_root`, and `sf_root` fields in that order.
+  Extracts the 32-byte `PK_hash` public key from a serialized SHRINCS secret key.
 
   - Inputs:
-    - `shrincs_seckey`: an 82-byte serialized SHRINCS secret key.
+    - `shrincs_seckey`: a `SHRINCS_SECKEY_SIZE`-byte serialized SHRINCS secret key.
   - Output:
-    - the corresponding 48-byte SHRINCS public key.
+    - the corresponding `SHRINCS_PUBKEY_SIZE`-byte SHRINCS public key.
   """
-  return shrincs_seckey[32:64] + shrincs_seckey[66:82]
+  return shrincs_seckey[-SHRINCS_PUBKEY_SIZE:]
 
 def shrincs_sf_leaf_select(
     sf_structure: Bytes[2], state_ctr: Optional[UInt64]
 ) -> Optional[tuple[UInt32, UInt8]]:
   """
-  The SHRINCS stateful-path leaf-selection function. Computes the position `(index, height)` of the
-  next WOTS+C leaf for the given `sf_structure` and `state_ctr`.
+  The SHRINCS stateful-path leaf-selection function. Counter `0` selects the hot depth-0 leaf
+  `L0` at `(0, FXMSS_HEIGHT)` under `seed_0`. Subsequent counters select leaves in the cold
+  FXMSS tree under `pk_seed_sl`.
 
   - Inputs:
     - `sf_structure`: a valid 2-byte FXMSS structure, with a supported shape and depth.
     - `state_ctr`: a 64-bit unsigned integer, the number of stateful signatures the keypair has
       previously issued, or `None`.
   - Outputs:
-    - a 32-bit unsigned integer, the left-to-right index of the next WOTS+C leaf in the FXMSS tree.
-    - an 8-bit unsigned integer, equal to `FXMSS_HEIGHT` minus the depth of the next WOTS+C leaf.
+    - a 32-bit unsigned integer, the left-to-right index of the next WOTS+C leaf.
+    - an 8-bit unsigned integer, equal to `FXMSS_HEIGHT` for hot `L0` (`depth = 0`) or
+      `FXMSS_HEIGHT - depth` for a cold FXMSS leaf.
 
-  Returns `None` if `state_ctr` is `None`, or if it is at least the number of WOTS+C leaves in the
-  FXMSS tree (as defined by its structure). A depth-zero tree has no usable leaf; both
-  `shrincs_keygen` and `shrincs_sign` reject a depth-zero structure outright.
+  Returns `None` if `state_ctr` is `None`, or if it exceeds the combined hot + cold stateful
+  budget. A depth-zero tree has no usable leaf; both `shrincs_keygen` and `shrincs_sign` reject a
+  depth-zero structure outright.
 
   This function is only used in the stateful path, and only by the signer.
   """
@@ -1771,19 +1841,23 @@ def shrincs_sf_leaf_select(
 
   assert tree_shape == FXMSS_SHAPE_UNBALANCED or tree_shape == FXMSS_SHAPE_BALANCED
   assert tree_shape != FXMSS_SHAPE_BALANCED or tree_depth <= BXMSS_MAX_DEPTH
-  assert tree_depth != 0
+  assert 0 < tree_depth <= FXMSS_HEIGHT
 
   if state_ctr is None:
     return None
 
+  if state_ctr == 0:
+    return (0, FXMSS_HEIGHT)
+
+  cold_ctr = state_ctr - 1
   if tree_shape == FXMSS_SHAPE_UNBALANCED:
-    if state_ctr == tree_depth:
+    if cold_ctr == tree_depth:
       return (0, FXMSS_HEIGHT - tree_depth)
-    elif state_ctr < tree_depth:
-      return (1, FXMSS_HEIGHT - 1 - state_ctr)
+    elif cold_ctr < tree_depth:
+      return (1, FXMSS_HEIGHT - 1 - cold_ctr)
   elif tree_shape == FXMSS_SHAPE_BALANCED:
-    if state_ctr < 2**tree_depth:
-      return (state_ctr, FXMSS_HEIGHT - tree_depth)
+    if cold_ctr < 2**tree_depth:
+      return (cold_ctr, FXMSS_HEIGHT - tree_depth)
 
   # The counter is out of range for this tree.
   return None
@@ -1791,7 +1865,7 @@ def shrincs_sf_leaf_select(
 def shrincs_sign(
     message: Bytes[:2**61 - 384],
     ctx: bytes,
-    shrincs_seckey: Bytes[82],
+    shrincs_seckey: Bytes[SHRINCS_SECKEY_SIZE],
     state_ctr: Optional[UInt64],
     opt_rand: Optional[Bytes[16]],
 ) -> Result[
@@ -1801,19 +1875,20 @@ def shrincs_sign(
 ]:
   """
   The SHRINCS signing function. Signs `message` and `ctx` with the serialized secret key
-  `shrincs_seckey` on the stateful FXMSS path when `state_ctr` selects a usable leaf, or on the
-  stateless SLH-DSA path otherwise.
+  `shrincs_seckey` on the hot depth-0 `L0` path when `state_ctr == 0` (indicator `0`), on the cold
+  FXMSS path when `state_ctr` selects a cold leaf (indicator `leaf_depth` in `1..FXMSS_HEIGHT`), or
+  on the stateless SLH-DSA path otherwise (indicator `SHRINCS_SL_INDICATOR = 255`).
   Verifiers must use `shrincs_verify` with the same `ctx`.
 
   - Inputs:
     - `message`: a message of at most `2**61 - 384` bytes.
     - `ctx`: a candidate context. Any length over 255 bytes is not a valid context, and returns
       `Err(ContextTooLong())`.
-    - `shrincs_seckey`: an 82-byte SHRINCS secret key.
+    - `shrincs_seckey`: a `SHRINCS_SECKEY_SIZE`-byte (150-byte) SHRINCS secret key.
     - `state_ctr`: a 64-bit unsigned integer, the number of stateful signatures the keypair has
       previously issued, or `None` to sign statelessly.
     - `opt_rand`: 16 bytes of additional randomness, or `None` for deterministic SLH-DSA signing.
-      The stateful path ignores this argument.
+      Both stateful paths (hot `L0` and cold FXMSS) ignore this argument.
   - Output:
     - a `SHRINCS_SL_SIGNATURE_SIZE`-byte stateless signature, or a stateful signature of at least
       `SHRINCS_SF_SIGNATURE_SIZE_MIN` bytes and at most `SHRINCS_SF_SIGNATURE_SIZE_MAX` bytes,
@@ -1840,68 +1915,75 @@ def shrincs_sign(
 
   sk_seed      = shrincs_seckey[0:16]
   sk_prf       = shrincs_seckey[16:32]
-  pk_seed      = shrincs_seckey[32:48]
+  pk_seed_sl   = shrincs_seckey[32:48]
   sl_root      = shrincs_seckey[48:64]
   sf_structure = shrincs_seckey[64:66]
-  sf_root      = shrincs_seckey[66:82]
+  cold_sf_root = shrincs_seckey[66:82]
+  l0_pk        = shrincs_seckey[82:98]
+  Y            = shrincs_seckey[98:118]
+  pk_hash      = shrincs_pubkey_from_seckey(shrincs_seckey)
 
   tree_shape, tree_depth = sf_structure
   if tree_shape != FXMSS_SHAPE_UNBALANCED and tree_shape != FXMSS_SHAPE_BALANCED:
     return Err(InvalidFxmssStructure())
-  if tree_depth == 0:
+  if tree_depth == 0 or tree_depth > FXMSS_HEIGHT:
     return Err(InvalidFxmssStructure())
   if tree_shape == FXMSS_SHAPE_BALANCED and tree_depth > BXMSS_MAX_DEPTH:
     return Err(InvalidFxmssStructure())
 
   leaf_position = shrincs_sf_leaf_select(sf_structure, state_ctr)
 
-  # Stateless signing path.
+  # Stateless signing path (indicator = 255): prepend `l0_pk || cold_sf_root || pk_seed_sl`
+  # so the verifier recovers `sl_root`, recomputes `Y`, and checks `PK_hash`.
   if leaf_position is None:
-    # Bind the stateless signature to the stateful keypair.
-    return to_bytes(FXMSS_HEIGHT, 1) + slh_dsa_sign(sf_root + message, ctx, sk_seed, sk_prf, pk_seed, sl_root, opt_rand)
+    aux = l0_pk + cold_sf_root + pk_seed_sl
+    sl_sig = slh_dsa_sign(message, ctx, sk_seed, sk_prf, pk_seed_sl, pk_hash, opt_rand)
+    return to_bytes(SHRINCS_SL_INDICATOR, 1) + aux + sl_sig
 
-  # Stateful signing path.
   leaf_index, leaf_height = leaf_position
+  leaf_depth = FXMSS_HEIGHT - leaf_height
+  bound_message = to_bytes(0, 1) + to_bytes(len(ctx), 1) + ctx + message
+  R = PRF_msg_sf(sk_prf, pk_hash, leaf_height, leaf_index, bound_message)
+  message_digest = H_msg_sf(R, pk_hash, leaf_height, leaf_index, bound_message)
 
-  # Bind the stateful signature to the stateless keypair and context in the
-  # same manner as the stateless component.
-  bound_message = to_bytes(0, 1) + to_bytes(len(ctx), 1) + ctx + sl_root + message
+  # Hot depth-0 L0 signing path under Seed-from-Sibling (indicator = 0): append 20-byte `Y`.
+  if leaf_depth == 0:
+    seed_0 = H_seed(Y)
+    l0_sig = wots_c_sign(
+      message_digest, sk_seed, seed_0, FXMSS_HEIGHT, 0, tree_shape, tree_depth
+    )
+    if isinstance(l0_sig, Err):
+      return l0_sig # practically impossible
+    return to_bytes(0, 1) + R + l0_sig + Y
 
-  R = PRF_msg_sf(sk_prf, pk_seed, leaf_height, leaf_index, bound_message)
-
-  # Bind the stateful signature to the stateless keypair.
-  message_digest = H_msg_sf(
-    R, pk_seed, sf_root, leaf_height, leaf_index, bound_message
-  )
+  # Cold FXMSS signing path (indicator = leaf_depth in 1..FXMSS_HEIGHT): append
+  # `l0_pk || pk_seed_sl || sl_root` so the verifier recovers `cold_sf_root`, recomputes `Y`,
+  # and checks `PK_hash`.
   fxmss_signature = fxmss_sign(
-    message_digest, sk_seed, leaf_index, leaf_height, pk_seed, tree_shape, tree_depth
+    message_digest, sk_seed, leaf_index, leaf_height, pk_seed_sl, tree_shape, tree_depth
   )
   if isinstance(fxmss_signature, Err):
     return fxmss_signature # practically impossible
 
-  leaf_depth = FXMSS_HEIGHT - leaf_height
   # Encode the leaf index using the byte width of 2**min(leaf_depth, FXMSS_INDEX_BITS) - 1.
   leaf_index_bytes = to_bytes(leaf_index, ceildiv(min(leaf_depth, FXMSS_INDEX_BITS), 8))
-
-  return to_bytes(leaf_height, 1) + R + leaf_index_bytes + fxmss_signature
+  cold_aux = l0_pk + pk_seed_sl + sl_root
+  return to_bytes(leaf_depth, 1) + R + leaf_index_bytes + fxmss_signature + cold_aux
 
 def shrincs_verify(
     message: Bytes[:2**61 - 384], signature: bytes, ctx: bytes, shrincs_pubkey: bytes
 ) -> bool:
   """
-  The SHRINCS verification function. Returns true iff `signature` is a valid stateful or stateless
-  SHRINCS signature on `message` under `shrincs_pubkey` and the same `ctx` used for signing.
+  The SHRINCS verification function. Returns true iff `signature` is a valid hot `L0`, cold FXMSS,
+  or stateless SHRINCS signature on `message` under the 32-byte `shrincs_pubkey` (`PK_hash`) and
+  the same `ctx` used for signing.
 
-  The first byte of `signature` is called the _indicator byte_ and it tells the verifier which signing
-  component to use: Byte `b == FXMSS_HEIGHT` indicates a stateless signature, any other byte `b < FXMSS_HEIGHT`
-  indicates a stateful signature using a WOTS+C leaf at height `b` (i.e. depth `FXMSS_HEIGHT - b`).
-
-  The verifier recomputes `sl_root` on the stateless path and `sf_root` on the stateful path,
-  and compares the result against the public key.
-
-  This implementation validates the length of the entire signature against the indicator byte, but one
-  could also stream the signature byte-by-byte during verification, allowing for signature validation
-  in memory-constrained environments.
+  The first byte of `signature` is the _indicator byte_ selecting the verification path:
+  - `0`: hot depth-0 `L0` Seed-from-Sibling signature (`SHRINCS_SF_SIGNATURE_SIZE_MIN` = `488` bytes).
+  - `1..FXMSS_HEIGHT`: cold FXMSS signature at leaf depth `indicator`, with exact length determined
+    by `indicator`.
+  - `SHRINCS_SL_INDICATOR` (`255`): stateless SLH-DSA fallback signature
+    (`SHRINCS_SL_SIGNATURE_SIZE` = `5825` bytes).
 
   - Inputs:
     - `message`: a message of at most `2**61 - 384` bytes.
@@ -1911,8 +1993,8 @@ def shrincs_verify(
       determines the exact accepted length. Every other length is rejected.
     - `ctx`: a candidate context. Any length over 255 bytes is not a valid context, and is
       rejected.
-    - `shrincs_pubkey`: a candidate SHRINCS public key. Any length other than 48 bytes is not a
-      valid public key, and is rejected.
+    - `shrincs_pubkey`: a candidate SHRINCS public key. Any length other than `SHRINCS_PUBKEY_SIZE`
+      (32 bytes) is not a valid public key, and is rejected.
   - Output:
     - a boolean indicating if the signature is valid.
 
@@ -1921,59 +2003,73 @@ def shrincs_verify(
   if len(ctx) > 255:
     return False
 
-  if len(shrincs_pubkey) != 48:
+  if len(shrincs_pubkey) != SHRINCS_PUBKEY_SIZE:
     return False
-
-  pk_seed = shrincs_pubkey[0:16]
-  sl_root = shrincs_pubkey[16:32]
-  sf_root = shrincs_pubkey[32:48]
 
   if len(signature) == 0:
     return False
 
+  pk_hash = shrincs_pubkey
   indicator = signature[0]
 
-  # Stateless verification path.
-  if indicator == FXMSS_HEIGHT:
-    # Stateless signatures must be bound to the stateful keypair.
-    return slh_dsa_verify(sf_root + message, signature[1:], ctx, pk_seed, sl_root)
+  # Stateless verification path (indicator = 255).
+  if indicator == SHRINCS_SL_INDICATOR:
+    if len(signature) != SHRINCS_SL_SIGNATURE_SIZE:
+      return False
+    l0_pk = signature[1:17]
+    cold_sf_root = signature[17:33]
+    pk_seed_sl = signature[33 : 1 + SFS_AUX_SIZE]
+    sl_sig = signature[1 + SFS_AUX_SIZE :]
+    rec_sl_root = slh_dsa_pubkey_from_sig(message, sl_sig, ctx, pk_seed_sl, pk_hash)
+    rec_Y = H_cold(cold_sf_root, pk_seed_sl, rec_sl_root)
+    return H_pk(l0_pk, rec_Y) == pk_hash
 
-  # Stateful verification path. The size bounds are the FXMSS bounds plus a variable-size header.
-  elif 0 <= indicator < FXMSS_HEIGHT:
-    # Signature must have correct length.
-    if not SHRINCS_SF_SIGNATURE_SIZE_MIN <= len(signature) <= SHRINCS_SF_SIGNATURE_SIZE_MAX:
+  # Hot depth-0 L0 verification path under Seed-from-Sibling (indicator = 0).
+  if indicator == 0:
+    if len(signature) != SHRINCS_SF_SIGNATURE_SIZE_MIN:
+      return False
+    R = signature[1:17]
+    wots_sig = signature[17 : 17 + WOTS_C_SIGNATURE_SIZE]
+    Y = signature[17 + WOTS_C_SIGNATURE_SIZE :]
+    seed_0 = H_seed(Y)
+    bound_message = to_bytes(0, 1) + to_bytes(len(ctx), 1) + ctx + message
+    message_digest = H_msg_sf(R, pk_hash, FXMSS_HEIGHT, 0, bound_message)
+    rec_l0_pk = wots_c_pubkey_from_sig(wots_sig, message_digest, seed_0, FXMSS_HEIGHT, 0)
+    if rec_l0_pk is None:
+      return False
+    return H_pk(rec_l0_pk, Y) == pk_hash
+
+  # Cold FXMSS verification path (indicator = leaf_depth in 1..FXMSS_HEIGHT).
+  if 1 <= indicator <= FXMSS_HEIGHT:
+    leaf_depth = indicator
+    leaf_height = FXMSS_HEIGHT - leaf_depth
+    leaf_index_size = ceildiv(min(leaf_depth, FXMSS_INDEX_BITS), 8)
+    expected_len = (
+      1 + 16 + leaf_index_size + WOTS_C_SIGNATURE_SIZE + leaf_depth * 16 + SFS_AUX_SIZE
+    )
+    if len(signature) != expected_len:
       return False
 
     R = signature[1:17]
-    leaf_height = indicator
-    leaf_depth = FXMSS_HEIGHT - leaf_height
-    leaf_index_size = ceildiv(min(leaf_depth, FXMSS_INDEX_BITS), 8)
-    leaf_index = from_bytes(signature[17 : 17+leaf_index_size])
-
+    leaf_index = from_bytes(signature[17 : 17 + leaf_index_size])
     # At the index width or deeper, every encoded index fits and the bound would overflow.
     if leaf_depth < FXMSS_INDEX_BITS and leaf_index >= 2**leaf_depth:
       return False
 
-    fxmss_signature = signature[17+leaf_index_size:]
+    fxmss_end = len(signature) - SFS_AUX_SIZE
+    fxmss_signature = signature[17 + leaf_index_size : fxmss_end]
+    l0_pk = signature[fxmss_end : fxmss_end + 16]
+    pk_seed_sl = signature[fxmss_end + 16 : fxmss_end + 32]
+    sl_root = signature[fxmss_end + 32 :]
 
-    # The FXMSS part must be a WOTS+C signature plus leaf_depth merkle nodes.
-    if len(fxmss_signature) != 2 + WOTS_C_CHAINS_SIZE + leaf_depth * 16:
-      return False
-
-    # Stateful signatures must be bound to the stateless keypair and context
-    # in the same manner as the stateless component.
-    bound_message = to_bytes(0, 1) + to_bytes(len(ctx), 1) + ctx + sl_root + message
-
-    message_digest = H_msg_sf(
-      R, pk_seed, sf_root, leaf_height, leaf_index, bound_message
+    bound_message = to_bytes(0, 1) + to_bytes(len(ctx), 1) + ctx + message
+    message_digest = H_msg_sf(R, pk_hash, leaf_height, leaf_index, bound_message)
+    rec_cold_sf_root = fxmss_pubkey_from_sig(
+      leaf_index, leaf_height, fxmss_signature, message_digest, pk_seed_sl
     )
-    root = fxmss_pubkey_from_sig(leaf_index, leaf_height, fxmss_signature, message_digest, pk_seed)
-    if root is None:
+    if rec_cold_sf_root is None:
       return False
+    rec_Y = H_cold(rec_cold_sf_root, pk_seed_sl, sl_root)
+    return H_pk(l0_pk, rec_Y) == pk_hash
 
-    return root == sf_root
-
-  # An indicator above FXMSS_HEIGHT, not a valid SHRINCS signature.
-  # Unreachable when FXMSS_HEIGHT == 255, but kept for consistency.
-  else:
-    return False
+  return False
